@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import Papa from "papaparse";
 import UploadZone from "@/components/UploadZone";
 import DataTable from "@/components/DataTable";
@@ -11,6 +11,14 @@ import { CRM_FIELD_ORDER, ImportResponse } from "@/lib/types";
 
 type RawRow = Record<string, string>;
 
+const AI_PHASES = [
+  "Inspecting raw column headers and layout...",
+  "Analyzing semantic properties using AI...",
+  "Standardizing fields to GrowEasy CRM schema...",
+  "Validating email and phone contact rules...",
+  "Finalizing structured lead batch...",
+];
+
 export default function Home() {
   const [step, setStep] = useState(1);
   const [file, setFile] = useState<File | null>(null);
@@ -20,22 +28,59 @@ export default function Home() {
   const [isImporting, setIsImporting] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
   const [result, setResult] = useState<ImportResponse | null>(null);
+  const [aiPhaseIndex, setAiPhaseIndex] = useState(0);
+  const [activeTab, setActiveTab] = useState<"imported" | "skipped">("imported");
+
+  // Animate AI processing phases when on Step 3
+  useEffect(() => {
+    if (step !== 3) return;
+    setAiPhaseIndex(0);
+    const interval = setInterval(() => {
+      setAiPhaseIndex((prev) => (prev < AI_PHASES.length - 1 ? prev + 1 : prev));
+    }, 1200);
+    return () => clearInterval(interval);
+  }, [step]);
 
   function handleFileSelected(selected: File) {
     setUploadError(null);
     setFile(selected);
 
+    const cleanStr = (val: string) =>
+      val
+        .replace(/[\uFEFF\u00A0\u200B\u200C\u200D]/g, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+
     // Client-side parse for preview only - no AI call happens here.
     Papa.parse<RawRow>(selected, {
       header: true,
-      skipEmptyLines: true,
+      skipEmptyLines: "greedy",
+      transformHeader: (header, index) => {
+        const cleaned = cleanStr(header);
+        return cleaned.length > 0 ? cleaned : `Column_${index + 1}`;
+      },
+      transform: (value) => cleanStr(value),
       complete: (results) => {
         if (!results.meta.fields || results.meta.fields.length === 0) {
           setUploadError("Couldn't find a header row in this CSV.");
           return;
         }
-        setRawColumns(results.meta.fields);
-        setRawRows(results.data);
+
+        // Filter out fields that are completely empty
+        const validColumns = results.meta.fields.filter((f) => f && f.trim().length > 0);
+
+        // Filter rows that have at least one non-empty value
+        const cleanedRows = (results.data || []).filter((row) =>
+          Object.values(row).some((v) => typeof v === "string" && v.trim().length > 0)
+        );
+
+        if (cleanedRows.length === 0) {
+          setUploadError("The uploaded CSV has no non-empty data rows.");
+          return;
+        }
+
+        setRawColumns(validColumns);
+        setRawRows(cleanedRows);
         setStep(2);
       },
       error: (err) => setUploadError(`Couldn't parse this CSV: ${err.message}`),
@@ -50,9 +95,10 @@ export default function Home() {
     try {
       const res = await importCsv(file);
       setResult(res);
+      setActiveTab(res.imported.length > 0 ? "imported" : "skipped");
       setStep(4);
     } catch (err: any) {
-      setImportError(err.message || "Import failed. Please try again.");
+      setImportError(err.message || "Import failed. Please make sure the backend server is running.");
     } finally {
       setIsImporting(false);
     }
@@ -68,94 +114,664 @@ export default function Home() {
     setUploadError(null);
   }
 
+  function downloadCleanedCsv() {
+    if (!result) return;
+
+    // Use imported records if available, otherwise fall back to raw source rows / skipped rows
+    const sourceData =
+      result.imported.length > 0
+        ? result.imported
+        : rawRows.length > 0
+        ? rawRows
+        : result.skipped.map((s) => s.row);
+
+    if (sourceData.length === 0) return;
+
+    // 1. Identify all unique columns available in the dataset
+    const candidateColumns =
+      result.imported.length > 0
+        ? CRM_FIELD_ORDER
+        : rawColumns.length > 0
+        ? rawColumns
+        : Object.keys(sourceData[0] || {});
+
+    // 2. Identify ONLY the columns that actually have populated, non-empty data
+    const populatedColumns = candidateColumns.filter((col) =>
+      sourceData.some((row) => {
+        const v = (row as any)[col];
+        return v != null && String(v).trim().length > 0;
+      })
+    );
+
+    const exportColumns = populatedColumns.length > 0 ? populatedColumns : candidateColumns;
+
+    // 3. Clean every row, sanitize whitespace, remove empty rows
+    const cleanedRecords = sourceData
+      .map((row) => {
+        const cleanObj: Record<string, string> = {};
+        for (const col of exportColumns) {
+          const val = (row as any)[col];
+          if (val != null) {
+            cleanObj[col] = String(val)
+              .replace(/[\uFEFF\u00A0\u200B\u200C\u200D]/g, " ")
+              .replace(/\s+/g, " ")
+              .trim();
+          } else {
+            cleanObj[col] = "";
+          }
+        }
+        return cleanObj;
+      })
+      .filter((row) => Object.values(row).some((v) => v.length > 0));
+
+    if (cleanedRecords.length === 0) return;
+
+    const csv = Papa.unparse(cleanedRecords, {
+      columns: exportColumns,
+      quotes: false,
+      newline: "\r\n",
+    });
+
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.setAttribute("href", url);
+    link.setAttribute("download", `cleaned_leads_${Date.now()}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  }
+
+  function downloadCleanedRawCsv() {
+    if (rawRows.length === 0) return;
+    const csv = Papa.unparse(rawRows, { columns: rawColumns });
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.setAttribute("href", url);
+    link.setAttribute("download", `cleaned_raw_${file?.name || "leads.csv"}`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  }
+
+  function downloadJson() {
+    if (!result) return;
+    const jsonStr = JSON.stringify(result.imported, null, 2);
+    const blob = new Blob([jsonStr], { type: "application/json;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.setAttribute("href", url);
+    link.setAttribute("download", `groweasy_cleaned_leads_${Date.now()}.json`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  }
+
+  const totalProcessed = result ? result.totalImported + result.totalSkipped : 0;
+  const successRate = totalProcessed > 0 && result
+    ? Math.round((result.totalImported / totalProcessed) * 100)
+    : 0;
+
   return (
-    <main style={{ maxWidth: 980, margin: "0 auto", padding: "3rem 1.5rem 5rem" }}>
-      <header style={{ marginBottom: "2.5rem" }}>
-        <p style={{ fontFamily: "var(--mono)", fontSize: 12, color: "var(--accent)", margin: "0 0 6px", fontWeight: 600, letterSpacing: 0.5 }}>
-          GROWEASY
-        </p>
-        <h1 style={{ fontSize: 28, fontWeight: 700, margin: "0 0 8px" }}>CSV lead importer</h1>
-        <p style={{ fontSize: 14, color: "var(--ink-soft)", margin: 0, maxWidth: 560 }}>
-          Upload a CSV in any layout. The AI maps it to GrowEasy CRM fields once you confirm.
-        </p>
+    <main style={{ maxWidth: 1040, margin: "0 auto", padding: "2.5rem 1.5rem 5rem" }}>
+      {/* Header Bar */}
+      <header
+        style={{
+          marginBottom: "2.5rem",
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "flex-start",
+          flexWrap: "wrap",
+          gap: 16,
+        }}
+      >
+        <div>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
+            <span
+              style={{
+                fontFamily: "var(--mono)",
+                fontSize: 11,
+                fontWeight: 700,
+                color: "var(--accent)",
+                background: "var(--accent-soft)",
+                border: "1px solid var(--accent-border)",
+                padding: "2px 8px",
+                borderRadius: "var(--radius-sm)",
+                letterSpacing: 0.5,
+              }}
+            >
+              GROWEASY CRM
+            </span>
+            <span
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 5,
+                fontSize: 11,
+                color: "var(--good)",
+                fontWeight: 600,
+              }}
+            >
+              <span
+                style={{
+                  width: 7,
+                  height: 7,
+                  borderRadius: "50%",
+                  background: "var(--good)",
+                  display: "inline-block",
+                }}
+              />
+              AI Extraction Engine Ready
+            </span>
+          </div>
+
+          <h1
+            style={{
+              fontSize: 30,
+              fontWeight: 800,
+              color: "var(--ink)",
+              margin: "0 0 8px",
+              letterSpacing: -0.5,
+            }}
+          >
+            CSV Lead Importer
+          </h1>
+          <p
+            style={{
+              fontSize: 14.5,
+              color: "var(--ink-soft)",
+              margin: 0,
+              maxWidth: 580,
+              lineHeight: 1.5,
+            }}
+          >
+            Instantly map and normalize leads from any layout into the fixed GrowEasy CRM
+            schema using intelligent AI field extraction.
+          </p>
+        </div>
+
+        {file && step > 1 && (
+          <div
+            style={{
+              background: "var(--surface)",
+              border: "1px solid var(--line)",
+              borderRadius: "var(--radius)",
+              padding: "8px 14px",
+              display: "flex",
+              alignItems: "center",
+              gap: 10,
+              boxShadow: "var(--shadow-sm)",
+            }}
+          >
+            <span style={{ fontSize: 16 }}>📄</span>
+            <div style={{ display: "flex", flexDirection: "column" }}>
+              <span style={{ fontSize: 12, fontWeight: 600, color: "var(--ink)" }}>
+                {file.name}
+              </span>
+              <span style={{ fontSize: 11, color: "var(--ink-soft)", fontFamily: "var(--mono)" }}>
+                {(file.size / 1024).toFixed(1)} KB
+              </span>
+            </div>
+            {step === 2 && (
+              <button
+                onClick={reset}
+                style={{
+                  background: "transparent",
+                  border: "none",
+                  color: "var(--ink-soft)",
+                  fontSize: 14,
+                  cursor: "pointer",
+                  marginLeft: 6,
+                }}
+                title="Change File"
+              >
+                ✕
+              </button>
+            )}
+          </div>
+        )}
       </header>
 
+      {/* Progress Stepper */}
       <StepRail current={step} />
 
+      {/* STEP 1: Upload */}
       {step === 1 && <UploadZone onFileSelected={handleFileSelected} error={uploadError} />}
 
+      {/* STEP 2: Preview */}
       {step === 2 && (
-        <section>
-          <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", marginBottom: 12 }}>
-            <h2 style={{ fontSize: 15, fontWeight: 600, margin: 0 }}>
-              Preview &mdash; {rawRows.length} row{rawRows.length !== 1 ? "s" : ""} detected
-            </h2>
-            <button onClick={reset} style={ghostButtonStyle}>
-              Choose a different file
-            </button>
+        <section style={{ animation: "fadeIn 0.2s ease" }}>
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              marginBottom: 16,
+              flexWrap: "wrap",
+              gap: 12,
+            }}
+          >
+            <div>
+              <h2 style={{ fontSize: 17, fontWeight: 700, margin: "0 0 4px", color: "var(--ink)" }}>
+                Verify Raw CSV Data
+              </h2>
+              <p style={{ fontSize: 13, color: "var(--ink-soft)", margin: 0 }}>
+                {rawRows.length} rows and {rawColumns.length} columns detected. AI mapping will
+                execute upon confirmation.
+              </p>
+            </div>
+
+            <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
+              <button onClick={reset} style={ghostButtonStyle}>
+                Choose Different File
+              </button>
+              <button onClick={handleConfirm} style={primaryButtonStyle}>
+                <span>Confirm &amp; Map with AI</span>
+                <span>&rarr;</span>
+              </button>
+            </div>
           </div>
+
           <DataTable columns={rawColumns} rows={rawRows} />
-          <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 16 }}>
+
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              marginTop: 18,
+              flexWrap: "wrap",
+              gap: 12,
+            }}
+          >
+            <span style={{ fontSize: 12, color: "var(--ink-soft)" }}>
+              Tip: Click &quot;Confirm &amp; Map with AI&quot; to standardize to the GrowEasy CRM schema.
+            </span>
             <button onClick={handleConfirm} style={primaryButtonStyle}>
-              Confirm and import &rarr;
+              <span>Confirm &amp; Map with AI</span>
+              <span>&rarr;</span>
             </button>
           </div>
         </section>
       )}
 
+      {/* STEP 3: AI Processing */}
       {step === 3 && (
-        <section style={{ textAlign: "center", padding: "4rem 0" }}>
-          <div className="mono" style={{ fontSize: 13, color: "var(--ink-soft)", marginBottom: 12 }}>
-            Mapping fields with AI&hellip;
-          </div>
+        <section
+          style={{
+            textAlign: "center",
+            padding: "4.5rem 2rem",
+            background: "var(--surface)",
+            border: "1px solid var(--line)",
+            borderRadius: "var(--radius-lg)",
+            boxShadow: "var(--shadow-sm)",
+          }}
+        >
+          {/* Pulsing AI Indicator */}
           <div
             style={{
-              width: 28,
-              height: 28,
-              margin: "0 auto",
-              border: "2.5px solid var(--line)",
-              borderTopColor: "var(--accent)",
+              width: 68,
+              height: 68,
+              margin: "0 auto 1.5rem",
               borderRadius: "50%",
-              animation: "spin 0.8s linear infinite",
+              background: "linear-gradient(135deg, var(--accent) 0%, var(--accent-light) 100%)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              color: "#ffffff",
+              fontSize: 28,
+              boxShadow: "var(--shadow-glow)",
+              animation: "pulseGlow 2s infinite",
             }}
-          />
-          <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
+          >
+            ✦
+          </div>
+
+          <h2 style={{ fontSize: 20, fontWeight: 700, color: "var(--ink)", marginBottom: 8 }}>
+            AI Schema Mapping in Progress
+          </h2>
+          <p
+            style={{
+              fontFamily: "var(--mono)",
+              fontSize: 13,
+              color: "var(--accent)",
+              fontWeight: 600,
+              minHeight: 20,
+              marginBottom: "2rem",
+            }}
+          >
+            {AI_PHASES[aiPhaseIndex]}
+          </p>
+
+          {/* Progress Step Pills */}
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "center",
+              gap: 8,
+              maxWidth: 450,
+              margin: "0 auto",
+            }}
+          >
+            {AI_PHASES.map((_, i) => (
+              <div
+                key={i}
+                style={{
+                  flex: 1,
+                  height: 4,
+                  borderRadius: 9999,
+                  background:
+                    i <= aiPhaseIndex ? "var(--accent)" : "var(--line)",
+                  transition: "background 0.3s ease",
+                }}
+              />
+            ))}
+          </div>
+
           {importError && (
-            <div style={{ marginTop: 24 }}>
-              <p style={{ color: "var(--bad)", fontSize: 14 }}>{importError}</p>
-              <button onClick={handleConfirm} style={primaryButtonStyle}>
-                Retry
-              </button>
+            <div
+              style={{
+                marginTop: "2.5rem",
+                padding: "16px 20px",
+                background: "var(--bad-bg)",
+                border: "1px solid var(--bad-border)",
+                borderRadius: "var(--radius)",
+                maxWidth: 500,
+                margin: "2rem auto 0",
+              }}
+            >
+              <p style={{ color: "var(--bad)", fontSize: 13.5, fontWeight: 600, margin: "0 0 12px" }}>
+                {importError}
+              </p>
+              <div style={{ display: "flex", gap: 10, justifyContent: "center" }}>
+                <button onClick={handleConfirm} style={primaryButtonStyle}>
+                  Retry Import
+                </button>
+                <button onClick={reset} style={ghostButtonStyle}>
+                  Cancel
+                </button>
+              </div>
             </div>
           )}
         </section>
       )}
 
+      {/* STEP 4: Results Dashboard */}
       {step === 4 && result && (
-        <section>
-          <div style={{ display: "flex", gap: 12, marginBottom: 20 }}>
-            <StatCard label="Total imported" value={result.totalImported} tone="good" />
-            <StatCard label="Total skipped" value={result.totalSkipped} tone={result.totalSkipped > 0 ? "bad" : "neutral"} />
-          </div>
+        <section style={{ animation: "fadeIn 0.2s ease" }}>
+          {/* Top Processing Complete Download Banner */}
+          <div
+            style={{
+              background: "linear-gradient(135deg, #0f766e 0%, #115e59 100%)",
+              color: "#ffffff",
+              borderRadius: "var(--radius-lg)",
+              padding: "1.5rem 2rem",
+              marginBottom: "1.75rem",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              flexWrap: "wrap",
+              gap: 16,
+              boxShadow: "var(--shadow-md)",
+            }}
+          >
+            <div>
+              <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 4 }}>
+                <span style={{ fontSize: 18 }}>🎉</span>
+                <h2 style={{ fontSize: 18, fontWeight: 700, margin: 0, color: "#ffffff" }}>
+                  Processing &amp; AI Mapping Complete!
+                </h2>
+              </div>
+              <p style={{ fontSize: 13.5, margin: 0, color: "rgba(255, 255, 255, 0.85)" }}>
+                Your CSV has been cleaned, standardized to the GrowEasy CRM schema, and stripped of all empty rows and columns.
+              </p>
+            </div>
 
-          <h2 style={{ fontSize: 15, fontWeight: 600, margin: "0 0 12px" }}>Imported records</h2>
-          <DataTable columns={CRM_FIELD_ORDER} rows={result.imported} emptyLabel="No records were imported" />
-
-          {result.skipped.length > 0 && (
-            <>
-              <h2 style={{ fontSize: 15, fontWeight: 600, margin: "24px 0 12px" }}>Skipped records</h2>
-              <DataTable
-                columns={[...(rawColumns.length ? rawColumns : Object.keys(result.skipped[0]?.row || {})), "reason"]}
-                rows={result.skipped.map((s) => ({ ...s.row, reason: s.reason }))}
-              />
-            </>
-          )}
-
-          <div style={{ marginTop: 24 }}>
-            <button onClick={reset} style={primaryButtonStyle}>
-              Import another file
+            <button
+              onClick={downloadCleanedCsv}
+              style={{
+                background: "#ffffff",
+                color: "#0f766e",
+                border: "none",
+                borderRadius: "var(--radius)",
+                padding: "12px 22px",
+                fontSize: 14,
+                fontWeight: 700,
+                cursor: "pointer",
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 8,
+                boxShadow: "0 4px 12px rgba(0, 0, 0, 0.15)",
+                transition: "transform 0.15s ease",
+              }}
+              onMouseOver={(e) => (e.currentTarget.style.transform = "scale(1.03)")}
+              onMouseOut={(e) => (e.currentTarget.style.transform = "scale(1)")}
+            >
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                <polyline points="7 10 12 15 17 10" />
+                <line x1="12" y1="15" x2="12" y2="3" />
+              </svg>
+              <span>Download Cleaned CSV (.csv)</span>
             </button>
           </div>
+
+          {/* Stat Cards Row */}
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))",
+              gap: 14,
+              marginBottom: "1.75rem",
+            }}
+          >
+            <StatCard
+              label="Imported Leads"
+              value={result.totalImported}
+              subValue={`${successRate}% success rate`}
+              tone="good"
+              icon="✓"
+            />
+            <StatCard
+              label="Skipped Records"
+              value={result.totalSkipped}
+              subValue={result.totalSkipped > 0 ? "Missing contact info" : "0 skipped"}
+              tone={result.totalSkipped > 0 ? "bad" : "neutral"}
+              icon="✕"
+            />
+            <StatCard
+              label="Total Rows"
+              value={totalProcessed}
+              subValue="Source CSV records"
+              tone="primary"
+              icon="📊"
+            />
+          </div>
+
+          {/* Results Action & Tab Bar */}
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              marginBottom: 16,
+              flexWrap: "wrap",
+              gap: 12,
+            }}
+          >
+            <div style={{ display: "flex", gap: 8 }}>
+              <button
+                onClick={() => setActiveTab("imported")}
+                style={{
+                  ...tabButtonStyle,
+                  background:
+                    activeTab === "imported" ? "var(--accent)" : "var(--surface)",
+                  color: activeTab === "imported" ? "#ffffff" : "var(--ink)",
+                  border:
+                    activeTab === "imported"
+                      ? "1px solid var(--accent)"
+                      : "1px solid var(--line)",
+                }}
+              >
+                Imported CRM Records ({result.imported.length})
+              </button>
+              <button
+                onClick={() => setActiveTab("skipped")}
+                style={{
+                  ...tabButtonStyle,
+                  background:
+                    activeTab === "skipped" ? "var(--bad)" : "var(--surface)",
+                  color: activeTab === "skipped" ? "#ffffff" : "var(--ink)",
+                  border:
+                    activeTab === "skipped"
+                      ? "1px solid var(--bad)"
+                      : "1px solid var(--line)",
+                }}
+              >
+                Skipped Records ({result.skipped.length})
+              </button>
+            </div>
+
+            <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+              <button
+                onClick={downloadCleanedCsv}
+                style={{
+                  ...primaryButtonStyle,
+                  background: "linear-gradient(135deg, #059669 0%, #047857 100%)",
+                  padding: "10px 20px",
+                }}
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                  <polyline points="7 10 12 15 17 10" />
+                  <line x1="12" y1="15" x2="12" y2="3" />
+                </svg>
+                <span>Download Cleaned CSV (.csv)</span>
+              </button>
+
+              <button onClick={reset} style={ghostButtonStyle}>
+                <span>Import Another File</span>
+                <span>&rarr;</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Tab Views */}
+          {activeTab === "imported" && (
+            <div>
+              <DataTable
+                columns={CRM_FIELD_ORDER}
+                rows={result.imported}
+                emptyLabel="No records qualified for CRM import"
+              />
+              {result.imported.length > 0 && (
+                <div
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    marginTop: 16,
+                    padding: "12px 16px",
+                    background: "var(--surface)",
+                    border: "1px solid var(--line)",
+                    borderRadius: "var(--radius)",
+                    flexWrap: "wrap",
+                    gap: 12,
+                  }}
+                >
+                  <span style={{ fontSize: 13, color: "var(--ink-soft)" }}>
+                    ✨ {result.imported.length} cleaned &amp; mapped leads ready for download (zero empty rows/columns).
+                  </span>
+                  <button
+                    onClick={downloadCleanedCsv}
+                    style={{
+                      ...primaryButtonStyle,
+                      background: "linear-gradient(135deg, #059669 0%, #047857 100%)",
+                    }}
+                  >
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                      <polyline points="7 10 12 15 17 10" />
+                      <line x1="12" y1="15" x2="12" y2="3" />
+                    </svg>
+                    <span>Download Cleaned CSV (.csv)</span>
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          {activeTab === "skipped" && (
+            <div>
+              {result.skipped.length > 0 ? (
+                <div>
+                  <DataTable
+                    columns={[
+                      ...(rawColumns.length
+                        ? rawColumns
+                        : Object.keys(result.skipped[0]?.row || {})),
+                      "reason",
+                    ]}
+                    rows={result.skipped.map((s) => ({
+                      ...s.row,
+                      reason: s.reason,
+                    }))}
+                  />
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      marginTop: 16,
+                      padding: "12px 16px",
+                      background: "var(--surface)",
+                      border: "1px solid var(--line)",
+                      borderRadius: "var(--radius)",
+                      flexWrap: "wrap",
+                      gap: 12,
+                    }}
+                  >
+                    <span style={{ fontSize: 13, color: "var(--ink-soft)" }}>
+                      Download cleaned CSV without empty rows, dead columns, and normalized text:
+                    </span>
+                    <button
+                      onClick={downloadCleanedCsv}
+                      style={{
+                        ...primaryButtonStyle,
+                        background: "linear-gradient(135deg, #059669 0%, #047857 100%)",
+                      }}
+                    >
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                        <polyline points="7 10 12 15 17 10" />
+                        <line x1="12" y1="15" x2="12" y2="3" />
+                      </svg>
+                      <span>Download Cleaned CSV (.csv)</span>
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div
+                  style={{
+                    padding: "3rem 2rem",
+                    textAlign: "center",
+                    border: "1px solid var(--good-border)",
+                    borderRadius: "var(--radius)",
+                    background: "var(--good-bg)",
+                    color: "var(--good)",
+                  }}
+                >
+                  <p style={{ fontWeight: 700, fontSize: 16, margin: "0 0 4px" }}>
+                    🎉 Zero Skipped Records!
+                  </p>
+                  <p style={{ fontSize: 13, margin: 0, color: "var(--ink-secondary)" }}>
+                    Every row met valid contact requirements (had either email or phone number).
+                  </p>
+                </div>
+              )}
+            </div>
+          )}
         </section>
       )}
     </main>
@@ -163,22 +779,53 @@ export default function Home() {
 }
 
 const primaryButtonStyle: React.CSSProperties = {
-  background: "var(--accent)",
-  color: "#fff",
+  background: "linear-gradient(135deg, var(--accent) 0%, #115e59 100%)",
+  color: "#ffffff",
   border: "none",
-  borderRadius: 8,
+  borderRadius: "var(--radius-sm)",
   padding: "10px 18px",
+  fontSize: 13,
+  fontWeight: 700,
+  cursor: "pointer",
+  display: "inline-flex",
+  alignItems: "center",
+  gap: 8,
+  boxShadow: "var(--shadow-sm)",
+  transition: "all 0.15s ease",
+};
+
+const secondaryButtonStyle: React.CSSProperties = {
+  background: "var(--surface)",
+  color: "var(--ink-secondary)",
+  border: "1px solid var(--line-strong)",
+  borderRadius: "var(--radius-sm)",
+  padding: "9px 15px",
   fontSize: 13,
   fontWeight: 600,
   cursor: "pointer",
+  display: "inline-flex",
+  alignItems: "center",
+  gap: 6,
+  boxShadow: "var(--shadow-sm)",
 };
 
 const ghostButtonStyle: React.CSSProperties = {
   background: "transparent",
-  color: "var(--ink-soft)",
-  border: "1px solid var(--line)",
-  borderRadius: 8,
-  padding: "6px 12px",
-  fontSize: 12,
+  color: "var(--ink-secondary)",
+  border: "1px solid var(--line-strong)",
+  borderRadius: "var(--radius-sm)",
+  padding: "9px 15px",
+  fontSize: 12.5,
+  fontWeight: 600,
   cursor: "pointer",
+};
+
+const tabButtonStyle: React.CSSProperties = {
+  borderRadius: "var(--radius-sm)",
+  padding: "8px 16px",
+  fontSize: 13,
+  fontWeight: 600,
+  cursor: "pointer",
+  boxShadow: "var(--shadow-sm)",
+  transition: "all 0.15s ease",
 };

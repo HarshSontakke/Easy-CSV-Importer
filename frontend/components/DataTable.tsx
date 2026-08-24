@@ -1,27 +1,58 @@
 "use client";
 
+import { useMemo, useState } from "react";
+
 interface Props {
   columns: string[];
   rows: Record<string, unknown>[];
   maxHeight?: number;
   emptyLabel?: string;
+  showSearch?: boolean;
 }
 
-export default function DataTable({ columns, rows, maxHeight = 420, emptyLabel = "No rows" }: Props) {
+export default function DataTable({
+  columns,
+  rows,
+  maxHeight = 440,
+  emptyLabel = "No rows to display",
+  showSearch = true,
+}: Props) {
+  const [searchQuery, setSearchQuery] = useState("");
+  const [copiedCell, setCopiedCell] = useState<string | null>(null);
+
+  const filteredRows = useMemo(() => {
+    if (!searchQuery.trim()) return rows;
+    const q = searchQuery.toLowerCase();
+    return rows.filter((r) =>
+      columns.some((col) => {
+        const val = r[col];
+        return val != null && String(val).toLowerCase().includes(q);
+      })
+    );
+  }, [rows, columns, searchQuery]);
+
+  function copyValue(val: string, key: string) {
+    navigator.clipboard?.writeText(val);
+    setCopiedCell(key);
+    setTimeout(() => setCopiedCell(null), 1500);
+  }
+
   if (rows.length === 0) {
     return (
       <div
         style={{
-          padding: "2rem",
+          padding: "3rem 2rem",
           textAlign: "center",
           color: "var(--ink-soft)",
           fontSize: 14,
           border: "1px solid var(--line)",
           borderRadius: "var(--radius)",
           background: "var(--surface)",
+          boxShadow: "var(--shadow-sm)",
         }}
       >
-        {emptyLabel}
+        <div style={{ fontSize: 24, marginBottom: 8 }}>📋</div>
+        <p style={{ fontWeight: 500 }}>{emptyLabel}</p>
       </div>
     );
   }
@@ -31,58 +62,233 @@ export default function DataTable({ columns, rows, maxHeight = 420, emptyLabel =
       style={{
         border: "1px solid var(--line)",
         borderRadius: "var(--radius)",
-        overflow: "auto",
-        maxHeight,
         background: "var(--surface)",
+        boxShadow: "var(--shadow-sm)",
+        overflow: "hidden",
       }}
     >
-      <table>
-        <thead>
-          <tr>
-            {columns.map((col) => (
-              <th
-                key={col}
-                style={{
-                  position: "sticky",
-                  top: 0,
-                  background: "var(--accent)",
-                  color: "#fff",
-                  textAlign: "left",
-                  padding: "10px 14px",
-                  fontSize: 12,
-                  fontWeight: 600,
-                  letterSpacing: 0.2,
-                  whiteSpace: "nowrap",
-                  zIndex: 1,
-                }}
-              >
-                {col}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row, i) => (
-            <tr key={i} style={{ background: i % 2 === 0 ? "var(--surface)" : "#fafaf8" }}>
+      {/* Table Toolbar */}
+      <div
+        style={{
+          padding: "10px 16px",
+          background: "var(--surface-secondary)",
+          borderBottom: "1px solid var(--line)",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 12,
+          flexWrap: "wrap",
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <span
+            style={{
+              fontFamily: "var(--mono)",
+              fontSize: 11,
+              fontWeight: 600,
+              color: "var(--ink-secondary)",
+              background: "var(--surface)",
+              padding: "3px 8px",
+              borderRadius: "var(--radius-sm)",
+              border: "1px solid var(--line)",
+            }}
+          >
+            {filteredRows.length} {filteredRows.length === 1 ? "row" : "rows"}
+          </span>
+          <span
+            style={{
+              fontFamily: "var(--mono)",
+              fontSize: 11,
+              fontWeight: 600,
+              color: "var(--ink-muted)",
+              background: "var(--surface)",
+              padding: "3px 8px",
+              borderRadius: "var(--radius-sm)",
+              border: "1px solid var(--line)",
+            }}
+          >
+            {columns.length} columns
+          </span>
+        </div>
+
+        {showSearch && rows.length > 3 && (
+          <div style={{ position: "relative", minWidth: 200 }}>
+            <input
+              type="text"
+              placeholder="Search table..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              style={{
+                width: "100%",
+                padding: "5px 10px 5px 28px",
+                fontSize: 12,
+                borderRadius: "var(--radius-sm)",
+                border: "1px solid var(--line)",
+                background: "var(--surface)",
+                color: "var(--ink)",
+                outline: "none",
+              }}
+            />
+            <svg
+              width="14"
+              height="14"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              style={{
+                position: "absolute",
+                left: 8,
+                top: "50%",
+                transform: "translateY(-50%)",
+                color: "var(--ink-muted)",
+              }}
+            >
+              <circle cx="11" cy="11" r="8" />
+              <line x1="21" y1="21" x2="16.65" y2="16.65" />
+            </svg>
+          </div>
+        )}
+      </div>
+
+      {/* Scrollable Table Area */}
+      <div style={{ overflow: "auto", maxHeight }}>
+        <table style={{ width: "100%", borderCollapse: "collapse", textAlign: "left" }}>
+          <thead>
+            <tr>
               {columns.map((col) => (
-                <td
+                <th
                   key={col}
                   style={{
-                    padding: "9px 14px",
-                    fontSize: 13,
-                    borderTop: "1px solid var(--line)",
+                    position: "sticky",
+                    top: 0,
+                    background: "#0f2e2b",
+                    color: "#f8fafc",
+                    textAlign: "left",
+                    padding: "10px 14px",
+                    fontSize: 11.5,
+                    fontWeight: 600,
+                    letterSpacing: 0.3,
                     whiteSpace: "nowrap",
-                    fontFamily: "var(--mono)",
-                    color: row[col] ? "var(--ink)" : "var(--ink-soft)",
+                    zIndex: 2,
+                    borderBottom: "1px solid rgba(255, 255, 255, 0.1)",
                   }}
                 >
-                  {row[col] != null && row[col] !== "" ? String(row[col]) : "\u2014"}
-                </td>
+                  {col}
+                </th>
               ))}
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {filteredRows.map((row, i) => (
+              <tr
+                key={i}
+                style={{
+                  background: i % 2 === 0 ? "var(--surface)" : "rgba(248, 250, 252, 0.6)",
+                  transition: "background 0.15s ease",
+                }}
+                onMouseOver={(e) => (e.currentTarget.style.background = "var(--primary-soft)")}
+                onMouseOut={(e) =>
+                  (e.currentTarget.style.background =
+                    i % 2 === 0 ? "var(--surface)" : "rgba(248, 250, 252, 0.6)")
+                }
+              >
+                {columns.map((col) => {
+                  const val = row[col];
+                  const hasVal = val != null && val !== "";
+                  const strVal = hasVal ? String(val) : "—";
+                  const cellId = `${i}-${col}`;
+                  const isCopied = copiedCell === cellId;
+
+                  // Render status badge if this is CRM Status
+                  if (col === "crm_status" && hasVal) {
+                    return (
+                      <td
+                        key={col}
+                        style={{
+                          padding: "8px 14px",
+                          fontSize: 12,
+                          borderTop: "1px solid var(--line-soft)",
+                          whiteSpace: "nowrap",
+                        }}
+                      >
+                        <span
+                          style={{
+                            display: "inline-block",
+                            padding: "2px 8px",
+                            borderRadius: "var(--radius-full)",
+                            fontSize: 11,
+                            fontWeight: 600,
+                            background: "var(--good-bg)",
+                            color: "var(--good)",
+                            border: "1px solid var(--good-border)",
+                            fontFamily: "var(--mono)",
+                          }}
+                        >
+                          {strVal}
+                        </span>
+                      </td>
+                    );
+                  }
+
+                  // Render reason badge if this is skipped reason
+                  if (col === "reason" && hasVal) {
+                    return (
+                      <td
+                        key={col}
+                        style={{
+                          padding: "8px 14px",
+                          fontSize: 12,
+                          borderTop: "1px solid var(--line-soft)",
+                          whiteSpace: "nowrap",
+                        }}
+                      >
+                        <span
+                          style={{
+                            display: "inline-block",
+                            padding: "2px 8px",
+                            borderRadius: "var(--radius-full)",
+                            fontSize: 11,
+                            fontWeight: 600,
+                            background: "var(--bad-bg)",
+                            color: "var(--bad)",
+                            border: "1px solid var(--bad-border)",
+                          }}
+                        >
+                          {strVal}
+                        </span>
+                      </td>
+                    );
+                  }
+
+                  return (
+                    <td
+                      key={col}
+                      onClick={() => hasVal && copyValue(strVal, cellId)}
+                      title={hasVal ? "Click to copy" : undefined}
+                      style={{
+                        padding: "8px 14px",
+                        fontSize: 12.5,
+                        borderTop: "1px solid var(--line-soft)",
+                        whiteSpace: "nowrap",
+                        fontFamily: "var(--mono)",
+                        color: hasVal ? "var(--ink)" : "var(--ink-muted)",
+                        cursor: hasVal ? "pointer" : "default",
+                      }}
+                    >
+                      {isCopied ? (
+                        <span style={{ color: "var(--good)", fontWeight: 600 }}>Copied!</span>
+                      ) : (
+                        strVal
+                      )}
+                    </td>
+                  );
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }
