@@ -23,5 +23,5 @@ app.use((err: any, _req: express.Request, res: express.Response, _next: express.
 });
 
 app.listen(PORT, () => {
-  console.log(`GrowEasy CSV importer backend running on http://localhost:${PORT}`);
+  console.log(`Easy-Csv Importer backend running on http://localhost:${PORT}`);
 });

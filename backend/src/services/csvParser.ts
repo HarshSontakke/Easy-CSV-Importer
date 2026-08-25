@@ -3,20 +3,22 @@ import { RawCsvRow } from "../types";
 
 /**
  * Normalizes strings by:
- * - Trimming leading/trailing whitespace
- * - Removing non-breaking spaces (\u00A0), zero-width spaces (\u200B), and BOMs (\uFEFF)
+ * - Trimming all leading/trailing whitespace, newlines, and tabs
+ * - Removing non-breaking spaces, zero-width spaces, BOMs, and unicode whitespace
  * - Collapsing multiple consecutive internal spaces into a single space
+ * - Converting common empty placeholders (e.g., "N/A", "-", "null") to empty string
  */
 export function cleanString(val: unknown): string {
   if (val == null) return "";
   const str = String(val)
-    .replace(/[\uFEFF\u00A0\u200B\u200C\u200D]/g, " ")
+    .replace(/[\uFEFF\u00A0\u200B\u200C\u200D\u2000-\u200A\u202F\u205F\u3000]/g, " ")
     .replace(/\s+/g, " ")
     .trim();
 
   // Normalize common placeholder values to empty string
   const lower = str.toLowerCase();
   if (
+    lower === "" ||
     lower === "n/a" ||
     lower === "na" ||
     lower === "null" ||
@@ -24,7 +26,11 @@ export function cleanString(val: unknown): string {
     lower === "nil" ||
     lower === "-" ||
     lower === "--" ||
-    lower === "undefined"
+    lower === "---" ||
+    lower === "undefined" ||
+    lower === "empty" ||
+    lower === "." ||
+    lower === "/"
   ) {
     return "";
   }
@@ -33,11 +39,13 @@ export function cleanString(val: unknown): string {
 }
 
 /**
- * Parses raw CSV text into an array of sanitized row objects.
+ * Parses raw CSV text into an array of sanitized row objects:
  * - Strips all excess leading, trailing, and internal whitespace from headers and values.
+ * - Strips out completely empty columns (e.g. trailing commas with no data).
  * - Filters out completely blank or whitespace-only rows.
+ * - When strictCompleteOnly is true, only keeps rows where every column is populated.
  */
-export function parseCsv(raw: string): RawCsvRow[] {
+export function parseCsv(raw: string, strictCompleteOnly = false): RawCsvRow[] {
   const records: Record<string, string>[] = parse(raw, {
     columns: (header: string[]) =>
       header.map((h, i) => {
@@ -50,11 +58,13 @@ export function parseCsv(raw: string): RawCsvRow[] {
     skip_records_with_empty_values: false,
   });
 
-  const cleanedRows: RawCsvRow[] = [];
+  // Step 1: Clean every cell and gather potential rows
+  const rawCleaned: RawCsvRow[] = [];
+  const columnDataCounts: Record<string, number> = {};
 
   for (const row of records) {
     const cleanedRow: RawCsvRow = {};
-    let hasValidContent = false;
+    let hasContent = false;
 
     for (const [key, val] of Object.entries(row)) {
       const cleanedKey = cleanString(key);
@@ -62,16 +72,38 @@ export function parseCsv(raw: string): RawCsvRow[] {
       if (cleanedKey) {
         cleanedRow[cleanedKey] = cleanedVal;
         if (cleanedVal.length > 0) {
-          hasValidContent = true;
+          hasContent = true;
+          columnDataCounts[cleanedKey] = (columnDataCounts[cleanedKey] || 0) + 1;
         }
       }
     }
 
-    // Only keep rows that have at least one non-empty cell
-    if (hasValidContent) {
-      cleanedRows.push(cleanedRow);
+    if (hasContent) {
+      rawCleaned.push(cleanedRow);
     }
   }
 
-  return cleanedRows;
+  // Step 2: Remove columns that are 100% empty across all rows
+  const validColumns = Object.keys(columnDataCounts).filter(
+    (col) => columnDataCounts[col] > 0
+  );
+
+  const prunedRows = rawCleaned.map((row) => {
+    const prunedRow: RawCsvRow = {};
+    for (const col of validColumns) {
+      if (row[col] !== undefined) {
+        prunedRow[col] = row[col];
+      }
+    }
+    return prunedRow;
+  });
+
+  if (strictCompleteOnly) {
+    return prunedRows.filter((row) =>
+      validColumns.every((col) => row[col] && row[col].trim().length > 0)
+    );
+  }
+
+  return prunedRows;
 }
+

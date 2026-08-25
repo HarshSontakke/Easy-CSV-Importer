@@ -16,7 +16,7 @@ export const DATA_SOURCE_VALUES = [
 export type CrmStatus = (typeof CRM_STATUS_VALUES)[number];
 export type DataSource = (typeof DATA_SOURCE_VALUES)[number];
 
-// The canonical GrowEasy CRM record shape. All fields are nullable because
+// The canonical Easy-Csv CRM record shape. All fields are nullable because
 // the AI may not find a confident match for every column in a given CSV.
 export interface CrmRecord {
   created_at: string | null;

@@ -1,8 +1,8 @@
-# GrowEasy CSV Importer
+# Easy-Csv Importer
 
 AI-powered CSV importer that maps leads from any CSV layout (Facebook Lead
 Ads, Google Ads, Excel sheets, real-estate CRM exports, sales reports,
-manual spreadsheets) onto the fixed GrowEasy CRM schema.
+manual spreadsheets) onto the fixed Easy-Csv CRM schema.
 
 ## Stack
 

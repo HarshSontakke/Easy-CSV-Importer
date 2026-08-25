@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "GrowEasy CSV Importer",
+  title: "Easy-Csv Importer",
   description: "AI-powered CRM lead importer for any CSV format",
 };
 

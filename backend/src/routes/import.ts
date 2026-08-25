@@ -48,14 +48,60 @@ router.post("/import", upload.single("file"), async (req: Request, res: Response
     const imported: ImportResponse["imported"] = [];
     const skipped: ImportResponse["skipped"] = [];
 
+    // Detect if this CSV has contact/lead fields or is a general dataset
+    const sampleHeaders = rows.length > 0 ? Object.keys(rows[0]).map((h) => h.toLowerCase()) : [];
+    const isContactDataset = sampleHeaders.some((h) =>
+      h.includes("email") ||
+      h.includes("mail") ||
+      h.includes("phone") ||
+      h.includes("mobile") ||
+      h.includes("contact") ||
+      h.includes("lead")
+    );
+
     for (const { record, sourceRow } of extracted) {
-      // Deterministic skip rule, enforced in code rather than trusted to
-      // the AI: a record with neither email nor mobile is not a usable lead.
-      if (!record.email && !record.mobile_without_country_code) {
-        skipped.push({ row: sourceRow, reason: "Missing both email and mobile number" });
+      const hasRecordData = Object.values(record).some(
+        (v) => v !== null && v !== undefined && String(v).trim().length > 0
+      );
+      const hasSourceData = Object.values(sourceRow).some(
+        (v) => v !== null && v !== undefined && String(v).trim().length > 0
+      );
+
+      // Discard 100% blank rows
+      if (!hasSourceData && !hasRecordData) {
         continue;
       }
-      imported.push(record);
+
+      if (isContactDataset) {
+        // For Contact/Lead datasets:
+        if (!record.email && !record.mobile_without_country_code) {
+          skipped.push({ row: sourceRow, reason: "Missing contact info (no email or mobile number)" });
+          continue;
+        }
+        if (!record.name && !record.company && !record.email && !record.mobile_without_country_code) {
+          skipped.push({ row: sourceRow, reason: "Missing primary lead identifiers" });
+          continue;
+        }
+        imported.push(record);
+      } else {
+        // For General CSV datasets (e.g. Movies, Products, Catalog, Inventory, etc.):
+        const isComplete = Object.values(sourceRow).every(
+          (v) => v !== null && v !== undefined && String(v).trim().length > 0
+        );
+
+        if (!isComplete) {
+          const emptyFields = Object.entries(sourceRow)
+            .filter(([_, v]) => !v || String(v).trim().length === 0)
+            .map(([k]) => k);
+          skipped.push({
+            row: sourceRow,
+            reason: `Contains empty spaces in: ${emptyFields.join(", ")}`,
+          });
+          continue;
+        }
+
+        imported.push((hasRecordData ? record : sourceRow) as any);
+      }
     }
 
     const response: ImportResponse = {

@@ -96,7 +96,7 @@ export default function UploadZone({ onFileSelected, error }: Props) {
     e.stopPropagation();
     setLocalError(null);
     const blob = new Blob([SAMPLE_CSV_CONTENT], { type: "text/csv" });
-    const sampleFile = new File([blob], "groweasy_sample_leads.csv", {
+    const sampleFile = new File([blob], "easy_csv_sample_leads.csv", {
       type: "text/csv",
     });
     onFileSelected(sampleFile);

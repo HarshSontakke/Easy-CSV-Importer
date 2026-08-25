@@ -10,44 +10,60 @@ import {
 } from "../types";
 
 const AI_PROVIDER = process.env.AI_PROVIDER || "openai";
-const BATCH_SIZE = Number(process.env.AI_BATCH_SIZE || 25);
+const BATCH_SIZE = Math.max(5, Number(process.env.AI_BATCH_SIZE || 75));
+const CONCURRENCY = Math.max(1, Number(process.env.AI_CONCURRENCY || 3));
 
-const SYSTEM_PROMPT = `You are an expert AI data-mapping engine for GrowEasy CRM.
+const SYSTEM_PROMPT = `You are an expert AI data-mapping engine for Easy-Csv CRM.
 
-Your task is to take arbitrary raw CSV rows (from Facebook Lead Ads, Google Ads, Real Estate portals, Salesforce/HubSpot exports, Excel sheets, etc.) and map them with high precision onto the standardized GrowEasy CRM schema.
+Your task is to take arbitrary raw CSV rows (from Facebook Lead Ads, Google Ads, Real Estate portals, Salesforce/HubSpot exports, Excel sheets, etc.) and map them with high precision onto the standardized Easy-Csv CRM schema.
+
+### MANDATORY EMPTY SPACE & WHITESPACE CLEANING RULES:
+You must strictly clean and sanitize all empty spaces and whitespace across EVERY field:
+1. STRIP ALL LEADING & TRAILING SPACES:
+   - Every string field (name, company, city, state, country, lead_owner, crm_note, possession_time, description) must have no leading or trailing whitespace, tabs (\\t), newlines (\\n, \\r), non-breaking spaces, or zero-width characters.
+2. COLLAPSE MULTIPLE CONSECUTIVE SPACES:
+   - When internal spaces exist (e.g., between words in "John   Doe" or "Acme   Enterprises   Pvt  Ltd"), collapse repeated spaces into a SINGLE clean space ("John Doe", "Acme Enterprises Pvt Ltd").
+3. CONVERT EMPTY / WHITESPACE-ONLY / PLACEHOLDER CELLS TO null:
+   - If any column or cell is empty, blank, contains only spaces ("   "), or contains placeholders ("N/A", "NA", "-", "--", "null", "none", "nil", "undefined", "."), you MUST return null. Never return empty strings "" or whitespace strings.
+4. REMOVE ALL SPACES FROM EMAILS:
+   - Strip all spaces inside or around email addresses (e.g., "  john . doe @ example . com  " -> "john.doe@example.com").
+5. STRIP ALL SPACES & FORMATTING FROM PHONE NUMBERS:
+   - Strip all spaces, dashes, parentheses, dots, or non-digit formatting characters from mobile numbers (e.g., "+1 (415) 555 - 0144" -> country_code: "+1", mobile_without_country_code: "4155550144").
+6. MULTI-LINE TEXT & NOTES:
+   - In "crm_note" and "description", clean out excess indentation, trailing line spaces, and multiple empty lines into clean, readable text.
 
 ### CRM SCHEMA SPECIFICATION:
 Every field is nullable (use null if confident information is not present; never invent/hallucinate values):
 
 1. created_at:
    - ISO date string (e.g., "2024-03-15T10:30:00.000Z" or "2024-03-15").
-   - Parse dates in formats like "DD/MM/YYYY", "MM/DD/YYYY", "YYYY-MM-DD HH:mm". If unparseable, return null.
+   - Parse dates in formats like "DD/MM/YYYY", "MM/DD/YYYY", "YYYY-MM-DD HH:mm". If unparseable or blank, return null.
 
 2. name:
-   - Full name of the lead.
-   - If "First Name" and "Last Name" (or "fname"/"lname") exist in separate columns, combine them into one string: "First Last".
+   - Full name of the lead. Strip leading/trailing spaces and collapse multiple spaces.
+   - If "First Name" and "Last Name" (or "fname"/"lname") exist in separate columns, combine them into one clean string: "First Last".
 
 3. email:
-   - The PRIMARY valid email address.
+   - The PRIMARY valid email address with all spaces completely removed.
    - If multiple emails exist in a cell, assign the first to "email" and append additional emails to "crm_note".
 
 4. country_code:
-   - Standard international dialing prefix (e.g., "+91", "+1", "+44", "+971").
+   - Standard international dialing prefix (e.g., "+91", "+1", "+44", "+971") with no spaces.
    - Extract from the phone number if present. If it is a 10-digit Indian number without prefix, infer "+91".
 
 5. mobile_without_country_code:
-   - PRIMARY phone number containing ONLY digits, with the country code stripped out.
-   - Strip all spaces, dashes, parentheses, e.g., "(415) 555-0199" -> "4155550199".
+   - PRIMARY phone number containing ONLY digits, with the country code and all spaces/symbols stripped out.
+   - Strip all spaces, dashes, parentheses, e.g., "(415)  555-0199 " -> "4155550199".
    - If multiple phone numbers exist, use the first here and append the secondary phone numbers into "crm_note".
 
 6. company:
-   - Company, firm, organization, or employer name.
+   - Company, firm, organization, or employer name (trimmed, no extra spaces).
 
 7. city, state, country:
-   - Geographic location fields, mapped independently.
+   - Geographic location fields, mapped independently (trimmed, no extra spaces).
 
 8. lead_owner:
-   - Assigned sales rep, owner, or agent (e.g., from columns like "Agent", "Assigned Rep", "Owner", "Salesperson").
+   - Assigned sales rep, owner, or agent (trimmed, no extra spaces).
 
 9. crm_status:
    - MUST be mapped to one of these EXACT enum values: ${JSON.stringify(CRM_STATUS_VALUES)}, or null.
@@ -62,7 +78,7 @@ Every field is nullable (use null if confident information is not present; never
     - Match campaign or project names (e.g., "Meridian" -> "meridian_tower", "Eden" -> "eden_park", "Varah" -> "varah_swamy", "Sarjapur" -> "sarjapur_plots", "LeadGen/Ads" -> "leads_on_demand").
 
 11. crm_note:
-    - Free-text remarks, inquiries, feedback, budget, requirements, or catch-all notes.
+    - Free-text remarks, inquiries, feedback, budget, requirements, or catch-all notes (trimmed, clean spaces).
     - Also append secondary emails / phone numbers here (e.g., "Secondary phone: +1-234-5678").
 
 12. possession_time:
@@ -134,10 +150,44 @@ Output:
   "description": null
 }
 
+Example 3 (Messy CSV with irregular spaces, padding, and empty placeholders):
+Input:
+{
+  "  Lead Name  ": "  Amit   Kumar  ",
+  "Email Address": "  amit . kumar @ techcorp . in  ",
+  "Contact No": " +91  99887  66554 ",
+  " Organization ": "   TechCorp   Solutions   ",
+  " Location ": "  Mumbai  ",
+  "Region": "   Maharashtra   ",
+  "Country": " - ",
+  "Owner": "  N/A  ",
+  "Stage": "  Hot Lead  ",
+  "Remarks": "   Looking for 3BHK.   Budget: 2 Cr.   ",
+  "Blank_Column": "     "
+}
+Output:
+{
+  "created_at": null,
+  "name": "Amit Kumar",
+  "email": "amit.kumar@techcorp.in",
+  "country_code": "+91",
+  "mobile_without_country_code": "9988766554",
+  "company": "TechCorp Solutions",
+  "city": "Mumbai",
+  "state": "Maharashtra",
+  "country": "India",
+  "lead_owner": null,
+  "crm_status": "GOOD_LEAD_FOLLOW_UP",
+  "crm_note": "Looking for 3BHK. Budget: 2 Cr.",
+  "data_source": "leads_on_demand",
+  "possession_time": null,
+  "description": null
+}
+
 Return ONLY valid JSON containing an array of mapped objects in the exact input order.`;
 
 function buildUserPrompt(rows: RawCsvRow[]): string {
-  return `Map the following ${rows.length} CSV rows onto the GrowEasy CRM schema according to the rules and examples provided.
+  return `Map the following ${rows.length} CSV rows onto the Easy-Csv CRM schema according to the rules and examples provided.
 Return a JSON array of ${rows.length} objects with all fields in ${JSON.stringify(CRM_FIELD_ORDER)}.
 
 INPUT CSV ROWS:
@@ -197,7 +247,7 @@ function coerceDataSource(value: unknown): DataSource | null {
   return null;
 }
 
-/** Normalizes phone digits and country code */
+/** Normalizes phone digits and country code by removing all internal/external spaces and formatting */
 function sanitizePhone(
   countryCode: string | null,
   mobile: string | null
@@ -206,8 +256,8 @@ function sanitizePhone(
     return { country_code: null, mobile_without_country_code: null };
   }
 
-  let code = countryCode ? countryCode.trim() : null;
-  let num = mobile ? mobile.replace(/[^\d+]/g, "") : "";
+  let code = countryCode ? countryCode.replace(/\s+/g, "").trim() : null;
+  let num = mobile ? mobile.replace(/[^\d+]/g, "").replace(/\s+/g, "") : "";
 
   // If mobile starts with a '+' prefix
   if (num.startsWith("+")) {
@@ -243,9 +293,15 @@ function sanitizePhone(
   };
 }
 
+function sanitizeEmail(val: unknown): string | null {
+  if (val == null) return null;
+  const cleaned = cleanString(val).replace(/\s+/g, "");
+  return cleaned.length > 0 ? cleaned : null;
+}
+
 import { cleanString } from "./csvParser";
 
-/** Validates and normalizes one raw AI-returned object into a safe, accurate CrmRecord */
+/** Validates and normalizes one raw AI-returned object into a safe, space-free, accurate CrmRecord */
 function sanitizeRecord(raw: any): CrmRecord {
   const get = (key: keyof CrmRecord): string | null => {
     const v = raw?.[key];
@@ -265,11 +321,12 @@ function sanitizeRecord(raw: any): CrmRecord {
   }
 
   const phone = sanitizePhone(get("country_code"), get("mobile_without_country_code"));
+  const email = sanitizeEmail(raw?.email);
 
   return {
     created_at: createdAt,
     name: get("name"),
-    email: get("email"),
+    email: email,
     country_code: phone.country_code,
     mobile_without_country_code: phone.mobile_without_country_code,
     company: get("company"),
@@ -321,7 +378,7 @@ async function callOpenAi(rows: RawCsvRow[]): Promise<any[]> {
 async function callGemini(rows: RawCsvRow[]): Promise<any[]> {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) throw new Error("GEMINI_API_KEY is not set in backend/.env");
-  const model = process.env.GEMINI_MODEL || "gemini-1.5-flash";
+  const model = process.env.GEMINI_MODEL || "gemini-3.6-flash";
 
   const res = await fetch(
     `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`,
@@ -330,14 +387,20 @@ async function callGemini(rows: RawCsvRow[]): Promise<any[]> {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
-        generationConfig: { temperature: 0, responseMimeType: "application/json" },
+        generationConfig: {
+          temperature: 0,
+          responseMimeType: "application/json",
+          thinkingConfig: { thinkingBudget: 0 },
+        },
         contents: [{ role: "user", parts: [{ text: buildUserPrompt(rows) }] }],
       }),
     }
   );
   if (!res.ok) throw new Error(`Gemini API error: ${res.status} ${await res.text()}`);
   const data: any = await res.json();
-  const text = data.candidates?.[0]?.content?.parts?.[0]?.text || "[]";
+  const parts = data.candidates?.[0]?.content?.parts || [];
+  const textPart = parts.find((p: any) => p.text && !p.thought);
+  const text = textPart?.text || parts[0]?.text || "[]";
   const parsed = JSON.parse(stripFences(text));
   return Array.isArray(parsed) ? parsed : parsed.records || [];
 }
@@ -375,29 +438,70 @@ async function callProvider(rows: RawCsvRow[]): Promise<any[]> {
   return callOpenAi(rows);
 }
 
+const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function processBatchWithRetry(
+  batch: RawCsvRow[],
+  totalBatches: number
+): Promise<{ record: CrmRecord; sourceRow: RawCsvRow }[]> {
+  let raw: any[] | null = null;
+  const maxAttempts = 4;
+  for (let attempt = 0; attempt < maxAttempts && raw === null; attempt++) {
+    try {
+      raw = await callProvider(batch);
+    } catch (err: any) {
+      const isRateLimit =
+        err?.message?.includes("429") ||
+        err?.message?.includes("RESOURCE_EXHAUSTED") ||
+        err?.message?.includes("quota");
+      if (attempt < maxAttempts - 1) {
+        const waitMs = isRateLimit ? 3000 * Math.pow(1.5, attempt) : 1200;
+        console.warn(
+          `Batch attempt ${attempt + 1} failed (${err.message}), retrying in ${Math.round(waitMs)}ms...`
+        );
+        await delay(waitMs);
+      } else {
+        console.error("AI batch failed after max retries:", err);
+        if (totalBatches === 1) {
+          throw err;
+        }
+        raw = batch.map(() => ({}));
+      }
+    }
+  }
+
+  const batchResults: { record: CrmRecord; sourceRow: RawCsvRow }[] = [];
+  (raw || []).forEach((r, i) => {
+    if (batch[i]) {
+      batchResults.push({ record: sanitizeRecord(r), sourceRow: batch[i] });
+    }
+  });
+  return batchResults;
+}
+
 export async function extractCrmRecords(
   rows: RawCsvRow[]
 ): Promise<{ record: CrmRecord; sourceRow: RawCsvRow }[]> {
   const batches = chunk(rows, BATCH_SIZE);
-  const results: { record: CrmRecord; sourceRow: RawCsvRow }[] = [];
+  const batchOutputs: ({ record: CrmRecord; sourceRow: RawCsvRow }[])[] = new Array(batches.length);
 
-  for (const batch of batches) {
-    let raw: any[] | null = null;
-    for (let attempt = 0; attempt < 2 && raw === null; attempt++) {
-      try {
-        raw = await callProvider(batch);
-      } catch (err) {
-        if (attempt === 1) {
-          console.error("AI batch failed after retry:", err);
-          raw = batch.map(() => ({}));
-        }
-      }
+  let nextBatchIndex = 0;
+  async function worker() {
+    while (nextBatchIndex < batches.length) {
+      const idx = nextBatchIndex++;
+      batchOutputs[idx] = await processBatchWithRetry(batches[idx], batches.length);
     }
-    (raw || []).forEach((r, i) => {
-      if (batch[i]) {
-        results.push({ record: sanitizeRecord(r), sourceRow: batch[i] });
-      }
-    });
+  }
+
+  const workerCount = Math.min(CONCURRENCY, batches.length);
+  const workers = Array.from({ length: workerCount }, () => worker());
+  await Promise.all(workers);
+
+  const results: { record: CrmRecord; sourceRow: RawCsvRow }[] = [];
+  for (const batchResult of batchOutputs) {
+    if (batchResult) {
+      results.push(...batchResult);
+    }
   }
 
   return results;

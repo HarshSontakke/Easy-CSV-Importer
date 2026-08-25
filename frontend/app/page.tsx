@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import Papa from "papaparse";
 import UploadZone from "@/components/UploadZone";
 import DataTable from "@/components/DataTable";
@@ -14,7 +14,7 @@ type RawRow = Record<string, string>;
 const AI_PHASES = [
   "Inspecting raw column headers and layout...",
   "Analyzing semantic properties using AI...",
-  "Standardizing fields to GrowEasy CRM schema...",
+  "Standardizing fields to Easy-Csv CRM schema...",
   "Validating email and phone contact rules...",
   "Finalizing structured lead batch...",
 ];
@@ -30,6 +30,7 @@ export default function Home() {
   const [result, setResult] = useState<ImportResponse | null>(null);
   const [aiPhaseIndex, setAiPhaseIndex] = useState(0);
   const [activeTab, setActiveTab] = useState<"imported" | "skipped">("imported");
+  const [filterIncomplete, setFilterIncomplete] = useState<boolean>(true);
 
   // Animate AI processing phases when on Step 3
   useEffect(() => {
@@ -45,11 +46,29 @@ export default function Home() {
     setUploadError(null);
     setFile(selected);
 
-    const cleanStr = (val: string) =>
-      val
-        .replace(/[\uFEFF\u00A0\u200B\u200C\u200D]/g, " ")
+    const cleanStr = (val: unknown) => {
+      if (val == null) return "";
+      const str = String(val)
+        .replace(/[\uFEFF\u00A0\u200B\u200C\u200D\u2000-\u200A\u202F\u205F\u3000]/g, " ")
         .replace(/\s+/g, " ")
         .trim();
+
+      const lower = str.toLowerCase();
+      if (
+        lower === "n/a" ||
+        lower === "na" ||
+        lower === "null" ||
+        lower === "none" ||
+        lower === "nil" ||
+        lower === "-" ||
+        lower === "--" ||
+        lower === "---" ||
+        lower === "undefined"
+      ) {
+        return "";
+      }
+      return str;
+    };
 
     // Client-side parse for preview only - no AI call happens here.
     Papa.parse<RawRow>(selected, {
@@ -66,26 +85,78 @@ export default function Home() {
           return;
         }
 
-        // Filter out fields that are completely empty
-        const validColumns = results.meta.fields.filter((f) => f && f.trim().length > 0);
-
         // Filter rows that have at least one non-empty value
-        const cleanedRows = (results.data || []).filter((row) =>
+        const rawCleaned = (results.data || []).filter((row) =>
           Object.values(row).some((v) => typeof v === "string" && v.trim().length > 0)
         );
 
-        if (cleanedRows.length === 0) {
+        if (rawCleaned.length === 0) {
           setUploadError("The uploaded CSV has no non-empty data rows.");
           return;
         }
 
+        // Filter out columns that are completely empty across all rows
+        const columnCounts: Record<string, number> = {};
+        for (const row of rawCleaned) {
+          for (const [key, val] of Object.entries(row)) {
+            if (val && val.trim().length > 0) {
+              columnCounts[key] = (columnCounts[key] || 0) + 1;
+            }
+          }
+        }
+
+        const validColumns = (results.meta.fields || []).filter(
+          (f) => f && f.trim().length > 0 && (columnCounts[f] || 0) > 0
+        );
+
+        const prunedRows = rawCleaned.map((row) => {
+          const r: RawRow = {};
+          for (const col of validColumns) {
+            r[col] = row[col] || "";
+          }
+          return r;
+        });
+
         setRawColumns(validColumns);
-        setRawRows(cleanedRows);
+        setRawRows(prunedRows);
         setStep(2);
       },
       error: (err) => setUploadError(`Couldn't parse this CSV: ${err.message}`),
     });
   }
+
+  // Diagnostics for Step 2 preview: analyzes data quality and missing fields
+  const previewDiagnostics = useMemo(() => {
+    if (rawRows.length === 0 || rawColumns.length === 0) {
+      return { completeRowsCount: 0, incompleteRowsCount: 0, missingByColumn: {} as Record<string, number> };
+    }
+
+    let completeCount = 0;
+    let incompleteCount = 0;
+    const missingByColumn: Record<string, number> = {};
+
+    for (const row of rawRows) {
+      let isRowComplete = true;
+      for (const col of rawColumns) {
+        const val = row[col];
+        if (val == null || String(val).trim().length === 0) {
+          isRowComplete = false;
+          missingByColumn[col] = (missingByColumn[col] || 0) + 1;
+        }
+      }
+      if (isRowComplete) {
+        completeCount++;
+      } else {
+        incompleteCount++;
+      }
+    }
+
+    return {
+      completeRowsCount: completeCount,
+      incompleteRowsCount: incompleteCount,
+      missingByColumn,
+    };
+  }, [rawRows, rawColumns]);
 
   async function handleConfirm() {
     if (!file) return;
@@ -184,12 +255,19 @@ export default function Home() {
 
   function downloadCleanedRawCsv() {
     if (rawRows.length === 0) return;
-    const csv = Papa.unparse(rawRows, { columns: rawColumns });
+    // Export only the complete rows without empty spaces
+    const completeRows = rawRows.filter((row) =>
+      rawColumns.every((col) => {
+        const v = row[col];
+        return v != null && String(v).trim().length > 0;
+      })
+    );
+    const csv = Papa.unparse(completeRows.length > 0 ? completeRows : rawRows, { columns: rawColumns });
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.setAttribute("href", url);
-    link.setAttribute("download", `cleaned_raw_${file?.name || "leads.csv"}`);
+    link.setAttribute("download", `cleaned_${file?.name || "leads.csv"}`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -197,16 +275,52 @@ export default function Home() {
 
   function downloadJson() {
     if (!result) return;
-    const jsonStr = JSON.stringify(result.imported, null, 2);
+    const cleanedJsonRecords = result.imported
+      .map((rec) => {
+        const cleanObj: Record<string, any> = {};
+        for (const [k, v] of Object.entries(rec)) {
+          if (v !== null && v !== undefined && String(v).trim().length > 0) {
+            cleanObj[k] = v;
+          }
+        }
+        return cleanObj;
+      })
+      .filter((rec) => Object.keys(rec).length > 0);
+
+    const jsonStr = JSON.stringify(cleanedJsonRecords, null, 2);
     const blob = new Blob([jsonStr], { type: "application/json;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.setAttribute("href", url);
-    link.setAttribute("download", `groweasy_cleaned_leads_${Date.now()}.json`);
+    link.setAttribute("download", `easy_csv_cleaned_leads_${Date.now()}.json`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
   }
+
+  const populatedImportedColumns: string[] = useMemo(() => {
+    if (!result?.imported || result.imported.length === 0) {
+      return rawColumns.length > 0 ? rawColumns : [...CRM_FIELD_ORDER];
+    }
+    const allKeys = Array.from(new Set(result.imported.flatMap((row) => Object.keys(row))));
+    const hasCrmKeys = allKeys.some((k) => (CRM_FIELD_ORDER as readonly string[]).includes(k));
+    if (hasCrmKeys) {
+      const cols = (CRM_FIELD_ORDER as readonly string[]).filter((col) =>
+        result.imported.some((row) => {
+          const v = (row as any)[col];
+          return v != null && String(v).trim().length > 0;
+        })
+      );
+      return cols.length > 0 ? cols : [...CRM_FIELD_ORDER];
+    }
+    const cols = allKeys.filter((col) =>
+      result.imported.some((row) => {
+        const v = (row as any)[col];
+        return v != null && String(v).trim().length > 0;
+      })
+    );
+    return cols.length > 0 ? cols : (rawColumns.length > 0 ? rawColumns : allKeys);
+  }, [result?.imported, rawColumns]);
 
   const totalProcessed = result ? result.totalImported + result.totalSkipped : 0;
   const successRate = totalProcessed > 0 && result
@@ -241,7 +355,7 @@ export default function Home() {
                 letterSpacing: 0.5,
               }}
             >
-              GROWEASY CRM
+              EASY-CSV CRM
             </span>
             <span
               style={{
@@ -275,7 +389,7 @@ export default function Home() {
               letterSpacing: -0.5,
             }}
           >
-            CSV Lead Importer
+            Easy-Csv Importer
           </h1>
           <p
             style={{
@@ -286,7 +400,7 @@ export default function Home() {
               lineHeight: 1.5,
             }}
           >
-            Instantly map and normalize leads from any layout into the fixed GrowEasy CRM
+            Instantly map and normalize leads from any layout into the fixed Easy-Csv CRM
             schema using intelligent AI field extraction.
           </p>
         </div>
@@ -354,11 +468,10 @@ export default function Home() {
           >
             <div>
               <h2 style={{ fontSize: 17, fontWeight: 700, margin: "0 0 4px", color: "var(--ink)" }}>
-                Verify Raw CSV Data
+                Verify Raw CSV Data &amp; Quality Check
               </h2>
               <p style={{ fontSize: 13, color: "var(--ink-soft)", margin: 0 }}>
-                {rawRows.length} rows and {rawColumns.length} columns detected. AI mapping will
-                execute upon confirmation.
+                Reviewing {rawRows.length} source rows and {rawColumns.length} columns. Cells with missing data are highlighted below.
               </p>
             </div>
 
@@ -373,7 +486,169 @@ export default function Home() {
             </div>
           </div>
 
+          {/* Data Quality & Empty Spaces Diagnostic Box */}
+          <div
+            style={{
+              background: "var(--surface)",
+              border: "1px solid var(--line)",
+              borderRadius: "var(--radius)",
+              padding: "16px 18px",
+              marginBottom: 16,
+              boxShadow: "var(--shadow-sm)",
+            }}
+          >
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
+                gap: 12,
+                marginBottom: 14,
+              }}
+            >
+              {/* Total Rows Card */}
+              <div
+                style={{
+                  background: "var(--surface-secondary)",
+                  padding: "10px 14px",
+                  borderRadius: "var(--radius-sm)",
+                  border: "1px solid var(--line)",
+                }}
+              >
+                <div style={{ fontSize: 11, color: "var(--ink-soft)", fontWeight: 600, textTransform: "uppercase" }}>
+                  Total Source Rows
+                </div>
+                <div style={{ fontSize: 20, fontWeight: 800, color: "var(--ink)", marginTop: 2 }}>
+                  {rawRows.length}
+                </div>
+              </div>
+
+              {/* Complete Rows Card */}
+              <div
+                style={{
+                  background: "var(--good-bg)",
+                  padding: "10px 14px",
+                  borderRadius: "var(--radius-sm)",
+                  border: "1px solid var(--good-border)",
+                }}
+              >
+                <div style={{ fontSize: 11, color: "var(--good)", fontWeight: 600, textTransform: "uppercase" }}>
+                  ✓ Complete Rows (Ready)
+                </div>
+                <div style={{ fontSize: 20, fontWeight: 800, color: "var(--good)", marginTop: 2 }}>
+                  {previewDiagnostics.completeRowsCount}
+                </div>
+              </div>
+
+              {/* Incomplete Rows Card */}
+              <div
+                style={{
+                  background: previewDiagnostics.incompleteRowsCount > 0 ? "var(--bad-bg)" : "var(--surface-secondary)",
+                  padding: "10px 14px",
+                  borderRadius: "var(--radius-sm)",
+                  border: `1px solid ${previewDiagnostics.incompleteRowsCount > 0 ? "var(--bad-border)" : "var(--line)"}`,
+                }}
+              >
+                <div style={{ fontSize: 11, color: previewDiagnostics.incompleteRowsCount > 0 ? "var(--bad)" : "var(--ink-soft)", fontWeight: 600, textTransform: "uppercase" }}>
+                  ✕ Rows With Empty Spaces
+                </div>
+                <div style={{ fontSize: 20, fontWeight: 800, color: previewDiagnostics.incompleteRowsCount > 0 ? "var(--bad)" : "var(--ink)", marginTop: 2 }}>
+                  {previewDiagnostics.incompleteRowsCount}
+                </div>
+              </div>
+            </div>
+
+            {/* Column Missing Breakdown */}
+            {Object.keys(previewDiagnostics.missingByColumn).length > 0 && (
+              <div style={{ marginBottom: 12 }}>
+                <span style={{ fontSize: 12, fontWeight: 600, color: "var(--ink-secondary)", display: "block", marginBottom: 6 }}>
+                  Missing Values Breakdown by Column:
+                </span>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                  {Object.entries(previewDiagnostics.missingByColumn).map(([col, count]) => (
+                    <span
+                      key={col}
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 5,
+                        fontSize: 11.5,
+                        fontFamily: "var(--mono)",
+                        fontWeight: 600,
+                        padding: "3px 8px",
+                        borderRadius: "var(--radius-sm)",
+                        background: "rgba(239, 68, 68, 0.08)",
+                        color: "var(--bad)",
+                        border: "1px solid var(--bad-border)",
+                      }}
+                    >
+                      <span>{col}:</span>
+                      <strong style={{ color: "var(--bad)" }}>{count} empty</strong>
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* What happens on confirm notice */}
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 8,
+                fontSize: 12.5,
+                color: "var(--ink-secondary)",
+                padding: "8px 12px",
+                borderRadius: "var(--radius-sm)",
+                background: "var(--surface-secondary)",
+                border: "1px solid var(--line)",
+              }}
+            >
+              <span style={{ fontSize: 14 }}>⚡</span>
+              <span>
+                <strong>Next Step:</strong> When you click <strong>&quot;Confirm &amp; Map with AI&quot;</strong>, all{" "}
+                <strong>{previewDiagnostics.incompleteRowsCount} incomplete rows</strong> will be automatically pruned. The resulting CSV will contain{" "}
+                <strong>only the {previewDiagnostics.completeRowsCount} complete records</strong> with ZERO empty spaces.
+              </span>
+            </div>
+          </div>
+
           <DataTable columns={rawColumns} rows={rawRows} />
+
+          {/* Step 2 Direct Cleaned Download Bar */}
+          <div
+            style={{
+              marginTop: 16,
+              padding: "14px 18px",
+              background: "var(--surface)",
+              border: "1px solid var(--line)",
+              borderRadius: "var(--radius)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              flexWrap: "wrap",
+              gap: 12,
+            }}
+          >
+            <span style={{ fontSize: 13, color: "var(--ink-soft)" }}>
+              Download cleaned CSV ({previewDiagnostics.completeRowsCount} complete records without empty spaces):
+            </span>
+            <button
+              onClick={downloadCleanedRawCsv}
+              style={{
+                ...primaryButtonStyle,
+                background: "linear-gradient(135deg, #059669 0%, #047857 100%)",
+                padding: "8px 18px",
+                fontSize: 13,
+              }}
+            >
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                <polyline points="7 10 12 15 17 10" />
+                <line x1="12" y1="15" x2="12" y2="3" />
+              </svg>
+              <span>Download Cleaned CSV ({previewDiagnostics.completeRowsCount} rows)</span>
+            </button>
+          </div>
 
           <div
             style={{
@@ -386,7 +661,7 @@ export default function Home() {
             }}
           >
             <span style={{ fontSize: 12, color: "var(--ink-soft)" }}>
-              Tip: Click &quot;Confirm &amp; Map with AI&quot; to standardize to the GrowEasy CRM schema.
+              Tip: Click &quot;Confirm &amp; Map with AI&quot; to finalize mapping and remove all empty-space rows.
             </span>
             <button onClick={handleConfirm} style={primaryButtonStyle}>
               <span>Confirm &amp; Map with AI</span>
@@ -524,7 +799,7 @@ export default function Home() {
                 </h2>
               </div>
               <p style={{ fontSize: 13.5, margin: 0, color: "rgba(255, 255, 255, 0.85)" }}>
-                Your CSV has been cleaned, standardized to the GrowEasy CRM schema, and stripped of all empty rows and columns.
+                Your CSV has been cleaned, standardized to the Easy-Csv CRM schema, and stripped of all empty rows and columns.
               </p>
             </div>
 
@@ -661,7 +936,7 @@ export default function Home() {
           {activeTab === "imported" && (
             <div>
               <DataTable
-                columns={CRM_FIELD_ORDER}
+                columns={populatedImportedColumns}
                 rows={result.imported}
                 emptyLabel="No records qualified for CRM import"
               />

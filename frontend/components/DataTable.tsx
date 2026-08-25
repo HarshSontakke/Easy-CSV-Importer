@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, useEffect } from "react";
 
 interface Props {
   columns: string[];
@@ -19,6 +19,8 @@ export default function DataTable({
 }: Props) {
   const [searchQuery, setSearchQuery] = useState("");
   const [copiedCell, setCopiedCell] = useState<string | null>(null);
+  const [pageSize, setPageSize] = useState<number>(25);
+  const [currentPage, setCurrentPage] = useState<number>(1);
 
   const filteredRows = useMemo(() => {
     if (!searchQuery.trim()) return rows;
@@ -30,6 +32,20 @@ export default function DataTable({
       })
     );
   }, [rows, columns, searchQuery]);
+
+  // Reset to page 1 when search or dataset changes
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [searchQuery, rows]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredRows.length / pageSize));
+  const safeCurrentPage = Math.min(currentPage, totalPages);
+  const startIndex = (safeCurrentPage - 1) * pageSize;
+  const endIndex = Math.min(startIndex + pageSize, filteredRows.length);
+  const displayedRows = useMemo(
+    () => filteredRows.slice(startIndex, endIndex),
+    [filteredRows, startIndex, endIndex]
+  );
 
   function copyValue(val: string, key: string) {
     navigator.clipboard?.writeText(val);
@@ -80,7 +96,7 @@ export default function DataTable({
           flexWrap: "wrap",
         }}
       >
-        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
           <span
             style={{
               fontFamily: "var(--mono)",
@@ -109,46 +125,78 @@ export default function DataTable({
           >
             {columns.length} columns
           </span>
+
+          {filteredRows.length > 25 && (
+            <span style={{ fontSize: 11.5, color: "var(--ink-soft)" }}>
+              Showing {startIndex + 1}–{endIndex} of {filteredRows.length}
+            </span>
+          )}
         </div>
 
-        {showSearch && rows.length > 3 && (
-          <div style={{ position: "relative", minWidth: 200 }}>
-            <input
-              type="text"
-              placeholder="Search table..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
+        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          {showSearch && rows.length > 3 && (
+            <div style={{ position: "relative", minWidth: 180 }}>
+              <input
+                type="text"
+                placeholder="Search table..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                style={{
+                  width: "100%",
+                  padding: "5px 10px 5px 28px",
+                  fontSize: 12,
+                  borderRadius: "var(--radius-sm)",
+                  border: "1px solid var(--line)",
+                  background: "var(--surface)",
+                  color: "var(--ink)",
+                  outline: "none",
+                }}
+              />
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                style={{
+                  position: "absolute",
+                  left: 8,
+                  top: "50%",
+                  transform: "translateY(-50%)",
+                  color: "var(--ink-muted)",
+                }}
+              >
+                <circle cx="11" cy="11" r="8" />
+                <line x1="21" y1="21" x2="16.65" y2="16.65" />
+              </svg>
+            </div>
+          )}
+
+          {filteredRows.length > 25 && (
+            <select
+              value={pageSize}
+              onChange={(e) => {
+                setPageSize(Number(e.target.value));
+                setCurrentPage(1);
+              }}
               style={{
-                width: "100%",
-                padding: "5px 10px 5px 28px",
-                fontSize: 12,
+                padding: "4px 8px",
+                fontSize: 11.5,
                 borderRadius: "var(--radius-sm)",
                 border: "1px solid var(--line)",
                 background: "var(--surface)",
                 color: "var(--ink)",
-                outline: "none",
-              }}
-            />
-            <svg
-              width="14"
-              height="14"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              style={{
-                position: "absolute",
-                left: 8,
-                top: "50%",
-                transform: "translateY(-50%)",
-                color: "var(--ink-muted)",
+                cursor: "pointer",
               }}
             >
-              <circle cx="11" cy="11" r="8" />
-              <line x1="21" y1="21" x2="16.65" y2="16.65" />
-            </svg>
-          </div>
-        )}
+              <option value={25}>25 / page</option>
+              <option value={50}>50 / page</option>
+              <option value={100}>100 / page</option>
+              <option value={250}>250 / page</option>
+            </select>
+          )}
+        </div>
       </div>
 
       {/* Scrollable Table Area */}
@@ -180,24 +228,24 @@ export default function DataTable({
             </tr>
           </thead>
           <tbody>
-            {filteredRows.map((row, i) => (
+            {displayedRows.map((row, i) => (
               <tr
-                key={i}
+                key={startIndex + i}
                 style={{
-                  background: i % 2 === 0 ? "var(--surface)" : "rgba(248, 250, 252, 0.6)",
+                  background: (startIndex + i) % 2 === 0 ? "var(--surface)" : "rgba(248, 250, 252, 0.6)",
                   transition: "background 0.15s ease",
                 }}
                 onMouseOver={(e) => (e.currentTarget.style.background = "var(--primary-soft)")}
                 onMouseOut={(e) =>
                   (e.currentTarget.style.background =
-                    i % 2 === 0 ? "var(--surface)" : "rgba(248, 250, 252, 0.6)")
+                    (startIndex + i) % 2 === 0 ? "var(--surface)" : "rgba(248, 250, 252, 0.6)")
                 }
               >
                 {columns.map((col) => {
                   const val = row[col];
                   const hasVal = val != null && val !== "";
                   const strVal = hasVal ? String(val) : "—";
-                  const cellId = `${i}-${col}`;
+                  const cellId = `${startIndex + i}-${col}`;
                   const isCopied = copiedCell === cellId;
 
                   // Render status badge if this is CRM Status
@@ -265,7 +313,7 @@ export default function DataTable({
                     <td
                       key={col}
                       onClick={() => hasVal && copyValue(strVal, cellId)}
-                      title={hasVal ? "Click to copy" : undefined}
+                      title={hasVal ? "Click to copy" : "Empty / Missing Field"}
                       style={{
                         padding: "8px 14px",
                         fontSize: 12.5,
@@ -276,7 +324,24 @@ export default function DataTable({
                         cursor: hasVal ? "pointer" : "default",
                       }}
                     >
-                      {isCopied ? (
+                      {!hasVal ? (
+                        <span
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 4,
+                            fontSize: 11,
+                            fontWeight: 600,
+                            padding: "2px 7px",
+                            borderRadius: "4px",
+                            background: "rgba(239, 68, 68, 0.08)",
+                            color: "var(--bad)",
+                            border: "1px dashed rgba(239, 68, 68, 0.35)",
+                          }}
+                        >
+                          <span style={{ fontSize: 9 }}>✕</span> Empty
+                        </span>
+                      ) : isCopied ? (
                         <span style={{ color: "var(--good)", fontWeight: 600 }}>Copied!</span>
                       ) : (
                         strVal
@@ -289,6 +354,61 @@ export default function DataTable({
           </tbody>
         </table>
       </div>
+
+      {/* Pagination Footer */}
+      {totalPages > 1 && (
+        <div
+          style={{
+            padding: "8px 16px",
+            background: "var(--surface-secondary)",
+            borderTop: "1px solid var(--line)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            flexWrap: "wrap",
+            gap: 8,
+          }}
+        >
+          <span style={{ fontSize: 12, color: "var(--ink-soft)" }}>
+            Page {safeCurrentPage} of {totalPages}
+          </span>
+          <div style={{ display: "flex", gap: 6 }}>
+            <button
+              onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+              disabled={safeCurrentPage <= 1}
+              style={{
+                padding: "4px 10px",
+                fontSize: 12,
+                fontWeight: 600,
+                border: "1px solid var(--line)",
+                borderRadius: "var(--radius-sm)",
+                background: safeCurrentPage <= 1 ? "var(--surface)" : "var(--surface)",
+                color: safeCurrentPage <= 1 ? "var(--ink-muted)" : "var(--ink)",
+                cursor: safeCurrentPage <= 1 ? "not-allowed" : "pointer",
+              }}
+            >
+              &larr; Prev
+            </button>
+            <button
+              onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+              disabled={safeCurrentPage >= totalPages}
+              style={{
+                padding: "4px 10px",
+                fontSize: 12,
+                fontWeight: 600,
+                border: "1px solid var(--line)",
+                borderRadius: "var(--radius-sm)",
+                background: safeCurrentPage >= totalPages ? "var(--surface)" : "var(--surface)",
+                color: safeCurrentPage >= totalPages ? "var(--ink-muted)" : "var(--ink)",
+                cursor: safeCurrentPage >= totalPages ? "not-allowed" : "pointer",
+              }}
+            >
+              Next &rarr;
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
+
