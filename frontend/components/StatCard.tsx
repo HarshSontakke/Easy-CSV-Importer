@@ -45,21 +45,16 @@ export default function StatCard({
 
   return (
     <div
+      className="stat-card"
       style={{
         background: bg,
         border: `1px solid ${border}`,
-        borderRadius: "var(--radius)",
-        padding: "1.25rem 1.5rem",
-        flex: 1,
-        boxShadow: "var(--shadow-sm)",
-        position: "relative",
-        overflow: "hidden",
       }}
     >
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 6 }}>
         <p
           style={{
-            fontSize: 11.5,
+            fontSize: 11,
             color: "var(--ink-soft)",
             fontWeight: 700,
             textTransform: "uppercase",
@@ -69,18 +64,14 @@ export default function StatCard({
         >
           {label}
         </p>
-        {icon && <span style={{ fontSize: 16 }}>{icon}</span>}
+        {icon && <span style={{ fontSize: 15 }}>{icon}</span>}
       </div>
 
-      <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
+      <div style={{ display: "flex", alignItems: "baseline", gap: 8, flexWrap: "wrap" }}>
         <p
+          className="stat-card-value"
           style={{
-            fontSize: 32,
-            fontWeight: 800,
-            margin: 0,
             color,
-            fontFamily: "var(--mono)",
-            letterSpacing: -1,
           }}
         >
           {value}
@@ -88,7 +79,7 @@ export default function StatCard({
         {subValue && (
           <span
             style={{
-              fontSize: 12,
+              fontSize: 11.5,
               fontWeight: 600,
               color: "var(--ink-soft)",
             }}

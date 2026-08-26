@@ -57,7 +57,7 @@ export default function DataTable({
     return (
       <div
         style={{
-          padding: "3rem 2rem",
+          padding: "3rem 1.5rem",
           textAlign: "center",
           color: "var(--ink-soft)",
           fontSize: 14,
@@ -74,28 +74,9 @@ export default function DataTable({
   }
 
   return (
-    <div
-      style={{
-        border: "1px solid var(--line)",
-        borderRadius: "var(--radius)",
-        background: "var(--surface)",
-        boxShadow: "var(--shadow-sm)",
-        overflow: "hidden",
-      }}
-    >
+    <div className="table-card">
       {/* Table Toolbar */}
-      <div
-        style={{
-          padding: "10px 16px",
-          background: "var(--surface-secondary)",
-          borderBottom: "1px solid var(--line)",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          gap: 12,
-          flexWrap: "wrap",
-        }}
-      >
+      <div className="table-toolbar">
         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
           <span
             style={{
@@ -123,19 +104,19 @@ export default function DataTable({
               border: "1px solid var(--line)",
             }}
           >
-            {columns.length} columns
+            {columns.length} cols
           </span>
 
           {filteredRows.length > 25 && (
             <span style={{ fontSize: 11.5, color: "var(--ink-soft)" }}>
-              Showing {startIndex + 1}–{endIndex} of {filteredRows.length}
+              {startIndex + 1}–{endIndex} of {filteredRows.length}
             </span>
           )}
         </div>
 
-        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+        <div className="table-toolbar-right" style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
           {showSearch && rows.length > 3 && (
-            <div style={{ position: "relative", minWidth: 180 }}>
+            <div className="table-search-box" style={{ position: "relative", minWidth: 160 }}>
               <input
                 type="text"
                 placeholder="Search table..."
@@ -200,7 +181,7 @@ export default function DataTable({
       </div>
 
       {/* Scrollable Table Area */}
-      <div style={{ overflow: "auto", maxHeight }}>
+      <div className="table-scroll-container" style={{ maxHeight }}>
         <table style={{ width: "100%", borderCollapse: "collapse", textAlign: "left" }}>
           <thead>
             <tr>
@@ -357,18 +338,7 @@ export default function DataTable({
 
       {/* Pagination Footer */}
       {totalPages > 1 && (
-        <div
-          style={{
-            padding: "8px 16px",
-            background: "var(--surface-secondary)",
-            borderTop: "1px solid var(--line)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            flexWrap: "wrap",
-            gap: 8,
-          }}
-        >
+        <div className="table-pagination">
           <span style={{ fontSize: 12, color: "var(--ink-soft)" }}>
             Page {safeCurrentPage} of {totalPages}
           </span>
@@ -382,7 +352,7 @@ export default function DataTable({
                 fontWeight: 600,
                 border: "1px solid var(--line)",
                 borderRadius: "var(--radius-sm)",
-                background: safeCurrentPage <= 1 ? "var(--surface)" : "var(--surface)",
+                background: "var(--surface)",
                 color: safeCurrentPage <= 1 ? "var(--ink-muted)" : "var(--ink)",
                 cursor: safeCurrentPage <= 1 ? "not-allowed" : "pointer",
               }}
@@ -398,7 +368,7 @@ export default function DataTable({
                 fontWeight: 600,
                 border: "1px solid var(--line)",
                 borderRadius: "var(--radius-sm)",
-                background: safeCurrentPage >= totalPages ? "var(--surface)" : "var(--surface)",
+                background: "var(--surface)",
                 color: safeCurrentPage >= totalPages ? "var(--ink-muted)" : "var(--ink)",
                 cursor: safeCurrentPage >= totalPages ? "not-allowed" : "pointer",
               }}
@@ -411,4 +381,3 @@ export default function DataTable({
     </div>
   );
 }
-

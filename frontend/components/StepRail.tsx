@@ -13,59 +13,24 @@ const STEPS = [
 
 export default function StepRail({ current }: StepRailProps) {
   return (
-    <div
-      style={{
-        background: "var(--surface)",
-        border: "1px solid var(--line)",
-        borderRadius: "var(--radius)",
-        padding: "1rem 1.5rem",
-        marginBottom: "2.25rem",
-        boxShadow: "var(--shadow-sm)",
-      }}
-    >
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          position: "relative",
-        }}
-      >
+    <div className="step-rail-card">
+      <div className="step-rail-inner">
         {STEPS.map((step, i) => {
           const isCurrent = step.id === current;
           const isDone = step.id < current;
-          const isPending = step.id > current;
 
           return (
             <div
               key={step.id}
+              className="step-item"
               style={{
-                display: "flex",
-                alignItems: "center",
                 flex: i < STEPS.length - 1 ? 1 : "initial",
               }}
             >
-              <div
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 12,
-                  position: "relative",
-                  zIndex: 2,
-                }}
-              >
+              <div className="step-node">
                 <div
+                  className="step-circle"
                   style={{
-                    width: 34,
-                    height: 34,
-                    borderRadius: "50%",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    fontSize: 13,
-                    fontFamily: "var(--mono)",
-                    fontWeight: 700,
-                    transition: "all 0.25s ease",
                     background: isDone
                       ? "var(--good)"
                       : isCurrent
@@ -78,16 +43,16 @@ export default function StepRail({ current }: StepRailProps) {
                       ? "2px solid var(--good-border)"
                       : "1px solid var(--line-strong)",
                     boxShadow: isCurrent
-                      ? "0 0 0 4px var(--accent-glow), var(--shadow-sm)"
+                      ? "0 0 0 3px var(--accent-glow), var(--shadow-sm)"
                       : isDone
-                      ? "0 0 0 3px rgba(5, 150, 105, 0.15)"
+                      ? "0 0 0 2px rgba(5, 150, 105, 0.15)"
                       : "none",
                   }}
                 >
                   {isDone ? (
                     <svg
-                      width="16"
-                      height="16"
+                      width="15"
+                      height="15"
                       viewBox="0 0 24 24"
                       fill="none"
                       stroke="currentColor"
@@ -102,24 +67,23 @@ export default function StepRail({ current }: StepRailProps) {
                   )}
                 </div>
 
-                <div style={{ display: "flex", flexDirection: "column" }}>
+                <div className="step-labels">
                   <span
+                    className="step-title"
                     style={{
-                      fontSize: 13,
                       fontWeight: isCurrent ? 700 : isDone ? 600 : 500,
                       color: isCurrent
                         ? "var(--ink)"
                         : isDone
                         ? "var(--ink-secondary)"
                         : "var(--ink-muted)",
-                      letterSpacing: -0.1,
                     }}
                   >
                     {step.label}
                   </span>
                   <span
+                    className="step-subtitle"
                     style={{
-                      fontSize: 11,
                       color: isCurrent ? "var(--accent)" : "var(--ink-muted)",
                       fontWeight: isCurrent ? 600 : 400,
                     }}
@@ -131,14 +95,9 @@ export default function StepRail({ current }: StepRailProps) {
 
               {i < STEPS.length - 1 && (
                 <div
+                  className="step-divider"
                   style={{
-                    flex: 1,
-                    height: 2,
                     background: isDone ? "var(--good-border)" : "var(--line)",
-                    margin: "0 16px",
-                    position: "relative",
-                    borderRadius: 9999,
-                    overflow: "hidden",
                   }}
                 >
                   <div

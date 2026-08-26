@@ -346,20 +346,11 @@ export default function Home() {
     : 0;
 
   return (
-    <main style={{ maxWidth: 1040, margin: "0 auto", padding: "2.5rem 1.5rem 5rem" }}>
+    <main className="main-container">
       {/* Header Bar */}
-      <header
-        style={{
-          marginBottom: "2.5rem",
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "flex-start",
-          flexWrap: "wrap",
-          gap: 16,
-        }}
-      >
+      <header className="app-header">
         <div>
-          <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8, flexWrap: "wrap" }}>
             <span
               style={{
                 fontFamily: "var(--mono)",
@@ -398,52 +389,25 @@ export default function Home() {
             </span>
           </div>
 
-          <h1
-            style={{
-              fontSize: 30,
-              fontWeight: 800,
-              color: "var(--ink)",
-              margin: "0 0 8px",
-              letterSpacing: -0.5,
-            }}
-          >
-            Easy-Csv Importer
-          </h1>
-          <p
-            style={{
-              fontSize: 14.5,
-              color: "var(--ink-soft)",
-              margin: 0,
-              maxWidth: 580,
-              lineHeight: 1.5,
-            }}
-          >
+          <h1 className="app-title">Easy-Csv Importer</h1>
+          <p className="app-subtitle">
             Instantly map and normalize leads from any layout into the fixed Easy-Csv CRM
             schema using intelligent AI field extraction.
           </p>
         </div>
 
         {file && step > 1 && (
-          <div
-            style={{
-              background: "var(--surface)",
-              border: "1px solid var(--line)",
-              borderRadius: "var(--radius)",
-              padding: "8px 14px",
-              display: "flex",
-              alignItems: "center",
-              gap: 10,
-              boxShadow: "var(--shadow-sm)",
-            }}
-          >
-            <span style={{ fontSize: 16 }}>📄</span>
-            <div style={{ display: "flex", flexDirection: "column" }}>
-              <span style={{ fontSize: 12, fontWeight: 600, color: "var(--ink)" }}>
-                {file.name}
-              </span>
-              <span style={{ fontSize: 11, color: "var(--ink-soft)", fontFamily: "var(--mono)" }}>
-                {(file.size / 1024).toFixed(1)} KB
-              </span>
+          <div className="header-file-badge">
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <span style={{ fontSize: 16 }}>📄</span>
+              <div style={{ display: "flex", flexDirection: "column" }}>
+                <span style={{ fontSize: 12, fontWeight: 600, color: "var(--ink)" }}>
+                  {file.name}
+                </span>
+                <span style={{ fontSize: 11, color: "var(--ink-soft)", fontFamily: "var(--mono)" }}>
+                  {(file.size / 1024).toFixed(1)} KB
+                </span>
+              </div>
             </div>
             {step === 2 && (
               <button
@@ -455,6 +419,7 @@ export default function Home() {
                   fontSize: 14,
                   cursor: "pointer",
                   marginLeft: 6,
+                  padding: "4px 8px",
                 }}
                 title="Change File"
               >
@@ -474,16 +439,7 @@ export default function Home() {
       {/* STEP 2: Preview */}
       {step === 2 && (
         <section style={{ animation: "fadeIn 0.2s ease" }}>
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              marginBottom: 16,
-              flexWrap: "wrap",
-              gap: 12,
-            }}
-          >
+          <div className="preview-header-row">
             <div>
               <h2 style={{ fontSize: 17, fontWeight: 700, margin: "0 0 4px", color: "var(--ink)" }}>
                 Verify Raw CSV Data &amp; Quality Check
@@ -493,7 +449,7 @@ export default function Home() {
               </p>
             </div>
 
-            <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
+            <div className="preview-btn-group">
               <button onClick={reset} style={ghostButtonStyle}>
                 Choose Different File
               </button>
@@ -515,14 +471,7 @@ export default function Home() {
               boxShadow: "var(--shadow-sm)",
             }}
           >
-            <div
-              style={{
-                display: "grid",
-                gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
-                gap: 12,
-                marginBottom: 14,
-              }}
-            >
+            <div className="diagnostic-grid">
               {/* Total Rows Card */}
               <div
                 style={{
@@ -633,20 +582,7 @@ export default function Home() {
           <DataTable columns={rawColumns} rows={rawRows} />
 
           {/* Step 2 Direct Cleaned Download Bar */}
-          <div
-            style={{
-              marginTop: 16,
-              padding: "14px 18px",
-              background: "var(--surface)",
-              border: "1px solid var(--line)",
-              borderRadius: "var(--radius)",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              flexWrap: "wrap",
-              gap: 12,
-            }}
-          >
+          <div className="preview-download-bar">
             <span style={{ fontSize: 13, color: "var(--ink-soft)" }}>
               Download cleaned CSV ({previewDiagnostics.completeRowsCount} complete records without empty spaces):
             </span>
@@ -668,16 +604,7 @@ export default function Home() {
             </button>
           </div>
 
-          <div
-            style={{
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-              marginTop: 18,
-              flexWrap: "wrap",
-              gap: 12,
-            }}
-          >
+          <div className="preview-bottom-bar">
             <span style={{ fontSize: 12, color: "var(--ink-soft)" }}>
               Tip: Click &quot;Confirm &amp; Map with AI&quot; to finalize mapping and remove all empty-space rows.
             </span>
@@ -691,21 +618,12 @@ export default function Home() {
 
       {/* STEP 3: AI Processing */}
       {step === 3 && (
-        <section
-          style={{
-            textAlign: "center",
-            padding: "4.5rem 2rem",
-            background: "var(--surface)",
-            border: "1px solid var(--line)",
-            borderRadius: "var(--radius-lg)",
-            boxShadow: "var(--shadow-sm)",
-          }}
-        >
+        <section className="processing-card">
           {/* Pulsing AI Indicator */}
           <div
             style={{
-              width: 68,
-              height: 68,
+              width: 64,
+              height: 64,
               margin: "0 auto 1.5rem",
               borderRadius: "50%",
               background: "linear-gradient(135deg, var(--accent) 0%, var(--accent-light) 100%)",
@@ -713,7 +631,7 @@ export default function Home() {
               alignItems: "center",
               justifyContent: "center",
               color: "#ffffff",
-              fontSize: 28,
+              fontSize: 26,
               boxShadow: "var(--shadow-glow)",
               animation: "pulseGlow 2s infinite",
             }}
@@ -777,7 +695,7 @@ export default function Home() {
               <p style={{ color: "var(--bad)", fontSize: 13.5, fontWeight: 600, margin: "0 0 12px" }}>
                 {importError}
               </p>
-              <div style={{ display: "flex", gap: 10, justifyContent: "center" }}>
+              <div style={{ display: "flex", gap: 10, justifyContent: "center", flexWrap: "wrap" }}>
                 <button onClick={handleConfirm} style={primaryButtonStyle}>
                   Retry Import
                 </button>
@@ -794,21 +712,7 @@ export default function Home() {
       {step === 4 && result && (
         <section style={{ animation: "fadeIn 0.2s ease" }}>
           {/* Top Processing Complete Download Banner */}
-          <div
-            style={{
-              background: "linear-gradient(135deg, #0f766e 0%, #115e59 100%)",
-              color: "#ffffff",
-              borderRadius: "var(--radius-lg)",
-              padding: "1.5rem 2rem",
-              marginBottom: "1.75rem",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              flexWrap: "wrap",
-              gap: 16,
-              boxShadow: "var(--shadow-md)",
-            }}
-          >
+          <div className="results-banner">
             <div>
               <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 4 }}>
                 <span style={{ fontSize: 18 }}>🎉</span>
@@ -838,7 +742,7 @@ export default function Home() {
                 boxShadow: "0 4px 12px rgba(0, 0, 0, 0.15)",
                 transition: "transform 0.15s ease",
               }}
-              onMouseOver={(e) => (e.currentTarget.style.transform = "scale(1.03)")}
+              onMouseOver={(e) => (e.currentTarget.style.transform = "scale(1.02)")}
               onMouseOut={(e) => (e.currentTarget.style.transform = "scale(1)")}
             >
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
@@ -851,14 +755,7 @@ export default function Home() {
           </div>
 
           {/* Stat Cards Row */}
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))",
-              gap: 14,
-              marginBottom: "1.75rem",
-            }}
-          >
+          <div className="stats-grid">
             <StatCard
               label="Imported Leads"
               value={result.totalImported}
@@ -883,17 +780,8 @@ export default function Home() {
           </div>
 
           {/* Results Action & Tab Bar */}
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              marginBottom: 16,
-              flexWrap: "wrap",
-              gap: 12,
-            }}
-          >
-            <div style={{ display: "flex", gap: 8 }}>
+          <div className="results-tab-bar">
+            <div className="tab-group">
               <button
                 onClick={() => setActiveTab("imported")}
                 style={{
@@ -926,7 +814,7 @@ export default function Home() {
               </button>
             </div>
 
-            <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+            <div className="results-action-group">
               <button
                 onClick={downloadCleanedCsv}
                 style={{
@@ -959,20 +847,7 @@ export default function Home() {
                 emptyLabel="No records qualified for CRM import"
               />
               {result.imported.length > 0 && (
-                <div
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    marginTop: 16,
-                    padding: "12px 16px",
-                    background: "var(--surface)",
-                    border: "1px solid var(--line)",
-                    borderRadius: "var(--radius)",
-                    flexWrap: "wrap",
-                    gap: 12,
-                  }}
-                >
+                <div className="results-bottom-bar">
                   <span style={{ fontSize: 13, color: "var(--ink-soft)" }}>
                     ✨ {result.imported.length} cleaned &amp; mapped leads ready for download (zero empty rows/columns).
                   </span>
@@ -1011,20 +886,7 @@ export default function Home() {
                       reason: s.reason,
                     }))}
                   />
-                  <div
-                    style={{
-                      display: "flex",
-                      justifyContent: "space-between",
-                      alignItems: "center",
-                      marginTop: 16,
-                      padding: "12px 16px",
-                      background: "var(--surface)",
-                      border: "1px solid var(--line)",
-                      borderRadius: "var(--radius)",
-                      flexWrap: "wrap",
-                      gap: 12,
-                    }}
-                  >
+                  <div className="results-bottom-bar">
                     <span style={{ fontSize: 13, color: "var(--ink-soft)" }}>
                       Download cleaned CSV without empty rows, dead columns, and normalized text:
                     </span>
@@ -1111,6 +973,10 @@ const ghostButtonStyle: React.CSSProperties = {
   fontSize: 12.5,
   fontWeight: 600,
   cursor: "pointer",
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: 6,
 };
 
 const tabButtonStyle: React.CSSProperties = {
@@ -1121,4 +987,6 @@ const tabButtonStyle: React.CSSProperties = {
   cursor: "pointer",
   boxShadow: "var(--shadow-sm)",
   transition: "all 0.15s ease",
+  display: "inline-flex",
+  alignItems: "center",
 };

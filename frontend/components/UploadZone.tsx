@@ -112,46 +112,32 @@ export default function UploadZone({ onFileSelected, error }: Props) {
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
         onClick={() => inputRef.current?.click()}
+        className="upload-dropzone"
         style={{
           border: `2px dashed ${
             isDragging ? "var(--accent)" : "var(--line-strong)"
           }`,
-          borderRadius: "var(--radius-lg)",
           background: isDragging
             ? "var(--accent-soft)"
             : "linear-gradient(180deg, var(--surface) 0%, rgba(248, 250, 252, 0.6) 100%)",
-          padding: "3.5rem 2rem",
-          textAlign: "center",
-          cursor: "pointer",
-          transition: "all 0.15s ease",
           boxShadow: isDragging
             ? "0 0 0 4px var(--accent-glow), var(--shadow-md)"
             : "var(--shadow-sm)",
-          position: "relative",
-          userSelect: "none",
         }}
       >
         {/* Animated Upload Icon Container */}
         <div
+          className="upload-icon-box"
           style={{
-            width: 62,
-            height: 62,
-            margin: "0 auto 1.25rem",
-            borderRadius: "50%",
             background: isDragging ? "var(--accent)" : "var(--accent-soft)",
             border: "1px solid var(--accent-border)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
             color: isDragging ? "#ffffff" : "var(--accent)",
-            transition: "all 0.2s ease",
-            transform: isDragging ? "scale(1.1)" : "scale(1)",
-            pointerEvents: "none",
+            transform: isDragging ? "scale(1.08)" : "scale(1)",
           }}
         >
           <svg
-            width="28"
-            height="28"
+            width="26"
+            height="26"
             viewBox="0 0 24 24"
             fill="none"
             stroke="currentColor"
@@ -166,13 +152,9 @@ export default function UploadZone({ onFileSelected, error }: Props) {
         </div>
 
         <h3
+          className="upload-title"
           style={{
-            fontSize: 18,
-            fontWeight: 700,
             color: isDragging ? "var(--accent)" : "var(--ink)",
-            marginBottom: 6,
-            letterSpacing: -0.2,
-            pointerEvents: "none",
           }}
         >
           {isDragging ? (
@@ -187,32 +169,13 @@ export default function UploadZone({ onFileSelected, error }: Props) {
           )}
         </h3>
 
-        <p
-          style={{
-            fontSize: 13.5,
-            color: "var(--ink-soft)",
-            margin: "0 auto 1.5rem",
-            maxWidth: 520,
-            lineHeight: 1.5,
-            pointerEvents: "none",
-          }}
-        >
+        <p className="upload-desc">
           Supports any layout: Facebook Ads, Google Ads, Real Estate CRMs,
           HubSpot/Salesforce exports, or custom spreadsheets.
         </p>
 
         {/* Feature Badges */}
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            gap: 10,
-            flexWrap: "wrap",
-            marginBottom: "1.75rem",
-            pointerEvents: "none",
-          }}
-        >
+        <div className="upload-badges">
           <span
             style={{
               background: "var(--surface-secondary)",
@@ -260,21 +223,7 @@ export default function UploadZone({ onFileSelected, error }: Props) {
           <button
             type="button"
             onClick={loadSampleCsv}
-            style={{
-              background: "var(--surface)",
-              color: "var(--ink-secondary)",
-              border: "1px solid var(--line-strong)",
-              borderRadius: "var(--radius-full)",
-              padding: "8px 16px",
-              fontSize: 12,
-              fontWeight: 600,
-              cursor: "pointer",
-              display: "inline-flex",
-              alignItems: "center",
-              gap: 6,
-              boxShadow: "var(--shadow-sm)",
-              transition: "all 0.15s ease",
-            }}
+            className="upload-sample-btn"
             onMouseOver={(e) => {
               e.currentTarget.style.borderColor = "var(--accent)";
               e.currentTarget.style.color = "var(--accent)";
@@ -321,6 +270,7 @@ export default function UploadZone({ onFileSelected, error }: Props) {
             fill="none"
             stroke="currentColor"
             strokeWidth="2"
+            style={{ flexShrink: 0 }}
           >
             <circle cx="12" cy="12" r="10" />
             <line x1="12" y1="8" x2="12" y2="12" />
