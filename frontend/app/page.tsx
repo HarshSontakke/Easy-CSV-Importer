@@ -188,41 +188,43 @@ export default function Home() {
   function downloadCleanedCsv() {
     if (!result) return;
 
-    // Use imported records if available, otherwise fall back to raw source rows / skipped rows
-    const sourceData =
-      result.imported.length > 0
-        ? result.imported
-        : rawRows.length > 0
-        ? rawRows
-        : result.skipped.map((s) => s.row);
+    // Use active tab's data or imported records as primary
+    const isSkippedTab = activeTab === "skipped";
+    const sourceData: Record<string, any>[] = isSkippedTab
+      ? result.skipped.map((s) => ({ ...s.row, skip_reason: s.reason }))
+      : result.imported.length > 0
+      ? (result.imported as any[])
+      : result.skipped.map((s) => ({ ...s.row, skip_reason: s.reason }));
 
     if (sourceData.length === 0) return;
 
-    // 1. Identify all unique columns available in the dataset
-    const candidateColumns =
-      result.imported.length > 0
-        ? CRM_FIELD_ORDER
-        : rawColumns.length > 0
-        ? rawColumns
-        : Object.keys(sourceData[0] || {});
+    // 1. Determine columns: Use populatedImportedColumns if available, or find all unique keys
+    let candidateColumns: string[] = [];
+    if (!isSkippedTab && populatedImportedColumns && populatedImportedColumns.length > 0) {
+      candidateColumns = populatedImportedColumns;
+    } else {
+      candidateColumns = Array.from(
+        new Set(sourceData.flatMap((r) => Object.keys(r || {})))
+      );
+    }
 
-    // 2. Identify ONLY the columns that actually have populated, non-empty data
+    // Filter down to only columns that have at least one non-empty value in sourceData
     const populatedColumns = candidateColumns.filter((col) =>
       sourceData.some((row) => {
-        const v = (row as any)[col];
-        return v != null && String(v).trim().length > 0;
+        const v = row[col];
+        return v !== null && v !== undefined && String(v).trim().length > 0;
       })
     );
 
     const exportColumns = populatedColumns.length > 0 ? populatedColumns : candidateColumns;
 
-    // 3. Clean every row, sanitize whitespace, remove empty rows
+    // 2. Clean every row, sanitize whitespace, remove rows that are 100% empty
     const cleanedRecords = sourceData
       .map((row) => {
         const cleanObj: Record<string, string> = {};
         for (const col of exportColumns) {
-          const val = (row as any)[col];
-          if (val != null) {
+          const val = row[col];
+          if (val !== null && val !== undefined) {
             cleanObj[col] = String(val)
               .replace(/[\uFEFF\u00A0\u200B\u200C\u200D]/g, " ")
               .replace(/\s+/g, " ")
@@ -235,42 +237,58 @@ export default function Home() {
       })
       .filter((row) => Object.values(row).some((v) => v.length > 0));
 
-    if (cleanedRecords.length === 0) return;
+    const recordsToExport = cleanedRecords.length > 0 ? cleanedRecords : sourceData;
 
-    const csv = Papa.unparse(cleanedRecords, {
-      columns: exportColumns,
-      quotes: false,
-      newline: "\r\n",
-    });
+    try {
+      const csv = Papa.unparse(recordsToExport, {
+        columns: exportColumns,
+        quotes: true,
+        newline: "\r\n",
+      });
 
-    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.setAttribute("href", url);
-    link.setAttribute("download", `cleaned_leads_${Date.now()}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+      const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.setAttribute("href", url);
+      const baseName = file?.name ? file.name.replace(/\.[^/.]+$/, "") : "leads";
+      const prefix = isSkippedTab ? "skipped" : "cleaned";
+      link.setAttribute("download", `${prefix}_${baseName}.csv`);
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (err) {
+      console.error("Download CSV failed:", err);
+    }
   }
 
   function downloadCleanedRawCsv() {
     if (rawRows.length === 0) return;
-    // Export only the complete rows without empty spaces
-    const completeRows = rawRows.filter((row) =>
-      rawColumns.every((col) => {
+    const cols = rawColumns.length > 0 ? rawColumns : Object.keys(rawRows[0] || {});
+    const cleanedRows = rawRows.map((row) => {
+      const cleanObj: Record<string, string> = {};
+      for (const col of cols) {
         const v = row[col];
-        return v != null && String(v).trim().length > 0;
-      })
-    );
-    const csv = Papa.unparse(completeRows.length > 0 ? completeRows : rawRows, { columns: rawColumns });
-    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.setAttribute("href", url);
-    link.setAttribute("download", `cleaned_${file?.name || "leads.csv"}`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+        cleanObj[col] = v != null ? String(v).trim() : "";
+      }
+      return cleanObj;
+    });
+
+    try {
+      const csv = Papa.unparse(cleanedRows, { columns: cols, quotes: true, newline: "\r\n" });
+      const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.setAttribute("href", url);
+      const baseName = file?.name ? file.name.replace(/\.[^/.]+$/, "") : "data";
+      link.setAttribute("download", `cleaned_${baseName}.csv`);
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (err) {
+      console.error("Download raw CSV failed:", err);
+    }
   }
 
   function downloadJson() {
