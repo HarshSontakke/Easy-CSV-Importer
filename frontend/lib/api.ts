@@ -1,6 +1,8 @@
 import { ImportResponse } from "./types";
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:4000";
+const rawBaseUrl = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:4000";
+// Normalize base URL: strip trailing slash and optional trailing /api to ensure /api/import always forms cleanly
+const API_BASE_URL = rawBaseUrl.trim().replace(/\/+$/, "").replace(/\/api$/, "");
 
 export async function importCsv(file: File): Promise<ImportResponse> {
   const formData = new FormData();
