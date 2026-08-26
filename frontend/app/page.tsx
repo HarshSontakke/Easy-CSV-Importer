@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useMemo } from "react";
 import Papa from "papaparse";
+import * as XLSX from "xlsx";
 import UploadZone from "@/components/UploadZone";
 import DataTable from "@/components/DataTable";
 import StepRail from "@/components/StepRail";
@@ -42,6 +43,49 @@ export default function Home() {
     return () => clearInterval(interval);
   }, [step]);
 
+  function processParsedData(data: RawRow[], fields?: string[]) {
+    if (!fields || fields.length === 0) {
+      setUploadError("Couldn't find a header row in this spreadsheet.");
+      return;
+    }
+
+    // Filter rows that have at least one non-empty value
+    const rawCleaned = (data || []).filter((row) =>
+      Object.values(row).some((v) => typeof v === "string" && v.trim().length > 0)
+    );
+
+    if (rawCleaned.length === 0) {
+      setUploadError("The uploaded file has no non-empty data rows.");
+      return;
+    }
+
+    // Filter out columns that are completely empty across all rows
+    const columnCounts: Record<string, number> = {};
+    for (const row of rawCleaned) {
+      for (const [key, val] of Object.entries(row)) {
+        if (val && val.trim().length > 0) {
+          columnCounts[key] = (columnCounts[key] || 0) + 1;
+        }
+      }
+    }
+
+    const validColumns = (fields || []).filter(
+      (f) => f && f.trim().length > 0 && (columnCounts[f] || 0) > 0
+    );
+
+    const prunedRows = rawCleaned.map((row) => {
+      const r: RawRow = {};
+      for (const col of validColumns) {
+        r[col] = row[col] || "";
+      }
+      return r;
+    });
+
+    setRawColumns(validColumns);
+    setRawRows(prunedRows);
+    setStep(2);
+  }
+
   function handleFileSelected(selected: File) {
     setUploadError(null);
     setFile(selected);
@@ -70,6 +114,46 @@ export default function Home() {
       return str;
     };
 
+    const isExcel =
+      selected.name.toLowerCase().endsWith(".xlsx") ||
+      selected.name.toLowerCase().endsWith(".xls");
+
+    if (isExcel) {
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        try {
+          const buffer = e.target?.result as ArrayBuffer;
+          const workbook = XLSX.read(new Uint8Array(buffer), { type: "array", cellDates: true });
+          const firstSheetName = workbook.SheetNames[0];
+          if (!firstSheetName) {
+            setUploadError("The uploaded Excel workbook contains no sheets.");
+            return;
+          }
+          const worksheet = workbook.Sheets[firstSheetName];
+          const csvText = XLSX.utils.sheet_to_csv(worksheet);
+
+          Papa.parse<RawRow>(csvText, {
+            header: true,
+            skipEmptyLines: "greedy",
+            transformHeader: (header, index) => {
+              const cleaned = cleanStr(header);
+              return cleaned.length > 0 ? cleaned : `Column_${index + 1}`;
+            },
+            transform: (value) => cleanStr(value),
+            complete: (results) => {
+              processParsedData(results.data, results.meta.fields);
+            },
+            error: (err: any) => setUploadError(`Couldn't parse Excel data: ${err.message}`),
+          });
+        } catch (err: any) {
+          setUploadError(`Couldn't read Excel file: ${err.message}`);
+        }
+      };
+      reader.onerror = () => setUploadError("Failed to read the Excel file.");
+      reader.readAsArrayBuffer(selected);
+      return;
+    }
+
     // Client-side parse for preview only - no AI call happens here.
     Papa.parse<RawRow>(selected, {
       header: true,
@@ -80,48 +164,9 @@ export default function Home() {
       },
       transform: (value) => cleanStr(value),
       complete: (results) => {
-        if (!results.meta.fields || results.meta.fields.length === 0) {
-          setUploadError("Couldn't find a header row in this CSV.");
-          return;
-        }
-
-        // Filter rows that have at least one non-empty value
-        const rawCleaned = (results.data || []).filter((row) =>
-          Object.values(row).some((v) => typeof v === "string" && v.trim().length > 0)
-        );
-
-        if (rawCleaned.length === 0) {
-          setUploadError("The uploaded CSV has no non-empty data rows.");
-          return;
-        }
-
-        // Filter out columns that are completely empty across all rows
-        const columnCounts: Record<string, number> = {};
-        for (const row of rawCleaned) {
-          for (const [key, val] of Object.entries(row)) {
-            if (val && val.trim().length > 0) {
-              columnCounts[key] = (columnCounts[key] || 0) + 1;
-            }
-          }
-        }
-
-        const validColumns = (results.meta.fields || []).filter(
-          (f) => f && f.trim().length > 0 && (columnCounts[f] || 0) > 0
-        );
-
-        const prunedRows = rawCleaned.map((row) => {
-          const r: RawRow = {};
-          for (const col of validColumns) {
-            r[col] = row[col] || "";
-          }
-          return r;
-        });
-
-        setRawColumns(validColumns);
-        setRawRows(prunedRows);
-        setStep(2);
+        processParsedData(results.data, results.meta.fields);
       },
-      error: (err) => setUploadError(`Couldn't parse this CSV: ${err.message}`),
+      error: (err: any) => setUploadError(`Couldn't parse this file: ${err.message}`),
     });
   }
 

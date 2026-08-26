@@ -1,28 +1,34 @@
 import { Router, Request, Response } from "express";
 import multer from "multer";
-import { parseCsv } from "../services/csvParser";
+import { parseSpreadsheet } from "../services/csvParser";
 import { extractCrmRecords } from "../services/aiExtractor";
 import { ImportResponse, RawCsvRow } from "../types";
 
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 15 * 1024 * 1024 }, // 15MB
+  limits: { fileSize: 25 * 1024 * 1024 }, // 25MB
   fileFilter: (_req, file, cb) => {
-    const isCsv =
+    const name = file.originalname.toLowerCase();
+    const isSpreadsheet =
+      name.endsWith(".csv") ||
+      name.endsWith(".xlsx") ||
+      name.endsWith(".xls") ||
       file.mimetype === "text/csv" ||
       file.mimetype === "application/vnd.ms-excel" ||
-      file.originalname.toLowerCase().endsWith(".csv");
-    if (isCsv) {
+      file.mimetype === "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" ||
+      file.mimetype === "application/octet-stream";
+
+    if (isSpreadsheet) {
       cb(null, true);
     } else {
-      cb(new Error("Only .csv files are accepted"));
+      cb(new Error("Only .csv, .xlsx, or .xls files are accepted"));
     }
   },
 });
 
 const router = Router();
 
-// POST /api/import - accepts a CSV file, runs AI extraction, returns
+// POST /api/import - accepts a CSV/XLSX/XLS file, runs AI extraction, returns
 // structured CRM records. This is the single endpoint the frontend calls
 // after the user clicks "Confirm" (no AI work happens before that).
 router.post("/import", upload.single("file"), async (req: Request, res: Response) => {
@@ -31,16 +37,15 @@ router.post("/import", upload.single("file"), async (req: Request, res: Response
       return res.status(400).json({ error: "No file uploaded. Field name must be 'file'." });
     }
 
-    const raw = req.file.buffer.toString("utf-8");
     let rows: RawCsvRow[];
     try {
-      rows = parseCsv(raw);
+      rows = parseSpreadsheet(req.file.buffer, req.file.originalname);
     } catch (err: any) {
-      return res.status(400).json({ error: `Could not parse CSV: ${err.message}` });
+      return res.status(400).json({ error: `Could not parse spreadsheet: ${err.message}` });
     }
 
     if (rows.length === 0) {
-      return res.status(400).json({ error: "CSV has no data rows." });
+      return res.status(400).json({ error: "Uploaded spreadsheet has no data rows." });
     }
 
     const extracted = await extractCrmRecords(rows);
@@ -48,7 +53,7 @@ router.post("/import", upload.single("file"), async (req: Request, res: Response
     const imported: ImportResponse["imported"] = [];
     const skipped: ImportResponse["skipped"] = [];
 
-    // Detect if this CSV has contact/lead fields or is a general dataset
+    // Detect if this dataset has contact/lead fields or is a general dataset
     const sampleHeaders = rows.length > 0 ? Object.keys(rows[0]).map((h) => h.toLowerCase()) : [];
     const isContactDataset = sampleHeaders.some((h) =>
       h.includes("email") ||

@@ -25,14 +25,19 @@ export default function UploadZone({ onFileSelected, error }: Props) {
       setLocalError(null);
       if (!file) return;
 
-      const isCsv =
-        file.name.toLowerCase().endsWith(".csv") ||
+      const name = file.name.toLowerCase();
+      const isSpreadsheet =
+        name.endsWith(".csv") ||
+        name.endsWith(".xlsx") ||
+        name.endsWith(".xls") ||
         file.type === "text/csv" ||
-        file.type === "application/vnd.ms-excel";
+        file.type === "application/vnd.ms-excel" ||
+        file.type === "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" ||
+        file.type === "application/octet-stream";
 
-      if (!isCsv) {
+      if (!isSpreadsheet) {
         setLocalError(
-          `"${file.name}" is not a CSV file. Please upload a .csv document.`
+          `"${file.name}" is not a supported spreadsheet. Please upload a .csv, .xlsx, or .xls file.`
         );
         return;
       }
@@ -158,10 +163,10 @@ export default function UploadZone({ onFileSelected, error }: Props) {
           }}
         >
           {isDragging ? (
-            "Drop CSV file here now"
+            "Drop CSV or Excel file here now"
           ) : (
             <>
-              Drop your CSV file here, or{" "}
+              Drop your CSV or Excel file here, or{" "}
               <span style={{ color: "var(--accent)", textDecoration: "underline" }}>
                 browse
               </span>
@@ -170,7 +175,7 @@ export default function UploadZone({ onFileSelected, error }: Props) {
         </h3>
 
         <p className="upload-desc">
-          Supports any layout: Facebook Ads, Google Ads, Real Estate CRMs,
+          Supports any format (.CSV, .XLSX, .XLS): Facebook Ads, Google Ads, Real Estate CRMs,
           HubSpot/Salesforce exports, or custom spreadsheets.
         </p>
 
@@ -188,7 +193,7 @@ export default function UploadZone({ onFileSelected, error }: Props) {
               fontFamily: "var(--mono)",
             }}
           >
-            .CSV Files
+            .CSV &amp; Excel (.XLSX, .XLS)
           </span>
           <span
             style={{
@@ -241,7 +246,7 @@ export default function UploadZone({ onFileSelected, error }: Props) {
         <input
           ref={inputRef}
           type="file"
-          accept=".csv,text/csv,application/vnd.ms-excel"
+          accept=".csv,.xlsx,.xls,text/csv,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
           hidden
           onChange={handleInputChange}
         />

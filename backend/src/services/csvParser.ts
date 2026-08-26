@@ -1,4 +1,5 @@
 import { parse } from "csv-parse/sync";
+import * as XLSX from "xlsx";
 import { RawCsvRow } from "../types";
 
 /**
@@ -107,3 +108,30 @@ export function parseCsv(raw: string, strictCompleteOnly = false): RawCsvRow[] {
   return prunedRows;
 }
 
+/**
+ * Parses Excel (.xlsx / .xls) buffer into sanitized row objects.
+ */
+export function parseExcel(buffer: Buffer, strictCompleteOnly = false): RawCsvRow[] {
+  const workbook = XLSX.read(buffer, { type: "buffer", cellDates: true });
+  const firstSheetName = workbook.SheetNames[0];
+  if (!firstSheetName) return [];
+  const worksheet = workbook.Sheets[firstSheetName];
+  const rawCsv = XLSX.utils.sheet_to_csv(worksheet);
+  return parseCsv(rawCsv, strictCompleteOnly);
+}
+
+/**
+ * Unified file parser for CSV, XLSX, and XLS files.
+ */
+export function parseSpreadsheet(
+  buffer: Buffer,
+  filename: string,
+  strictCompleteOnly = false
+): RawCsvRow[] {
+  const lower = filename.toLowerCase();
+  if (lower.endsWith(".xlsx") || lower.endsWith(".xls")) {
+    return parseExcel(buffer, strictCompleteOnly);
+  }
+  const raw = buffer.toString("utf-8");
+  return parseCsv(raw, strictCompleteOnly);
+}
