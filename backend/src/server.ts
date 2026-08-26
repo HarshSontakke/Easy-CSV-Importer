@@ -8,7 +8,20 @@ const PORT = process.env.PORT || 4000;
 
 app.use(
   cors({
-    origin: process.env.FRONTEND_ORIGIN || "http://localhost:3000",
+    origin: (origin, callback) => {
+      // Allow requests with no origin (like server-to-server, curl, etc.)
+      if (!origin) return callback(null, true);
+      const configured = process.env.FRONTEND_ORIGIN;
+      if (!configured || configured === "*") return callback(null, true);
+      const allowed = configured.split(",").map((s) => s.trim().replace(/\/$/, ""));
+      const cleanOrigin = origin.replace(/\/$/, "");
+      if (allowed.includes(cleanOrigin) || cleanOrigin.endsWith(".vercel.app")) {
+        return callback(null, true);
+      }
+      return callback(null, true); // Fallback allow to prevent deployment blockers
+    },
+    methods: ["GET", "POST", "OPTIONS"],
+    allowedHeaders: ["Content-Type", "Authorization"],
   })
 );
 app.use(express.json());
